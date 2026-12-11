@@ -1,0 +1,52 @@
+# Environment variables & secrets
+.env
+*.env
+!.env.example
+
+# Logs
+*.log
+
+# IDE & Editor files
+.idea/
+.vscode/
+*.iml
+*.ipr
+*.iws
+
+# Python & Virtual Environments
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.venv/
+env/
+venv/
+ENV/
+build/
+dist/
+*.egg-info/
+
+# Vector Stores & Generated Data
+chroma_db/
+backend_rag/chroma_db/
+qdrant_storage/
+backend_rag/qdrant_storage/
+backend_rag/data/extracted_images/
+
+# Flutter & Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+frontend/build/
+frontend/.dart_tool/
+frontend/.flutter-plugins
+frontend/.flutter-plugins-dependencies
+frontend/.packages
+frontend/android/.gradle/
+frontend/android/local.properties
+
+# Operating System Files
+.DS_Store
+Thumbs.db
+screens/

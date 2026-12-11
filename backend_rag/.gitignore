@@ -1,0 +1,31 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info/
+
+# Virtual environments
+.venv/
+*questions.txt
+
+# Heavy data & extracted images
+data/extracted_images/
+data/*
+qdrant_storage/
+*chroma_db/
+
+# IDE & Editor files
+.vscode/
+.idea/
+
+# Security & environment variables
+.env
+*.env
+!.env.example
+*.log
+
+# System files
+.DS_Store
+Thumbs.db
