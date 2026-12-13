@@ -1,19 +1,44 @@
-# Environment variables & secrets
+# ==============================================================================
+# Environment variables & secrets (NEVER commit real .env or credentials)
+# ==============================================================================
 .env
+.env.*
 *.env
 !.env.example
+!**/.env.example
 
-# Logs
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+key.properties
+google-services.json
+GoogleService-Info.plist
+*service-account*.json
+credentials.json
+secrets/
+
+# ==============================================================================
+# Logs & temporary files
+# ==============================================================================
 *.log
+*.tmp
+*.bak
 
+# ==============================================================================
 # IDE & Editor files
+# ==============================================================================
 .idea/
 .vscode/
 *.iml
 *.ipr
 *.iws
 
+# ==============================================================================
 # Python & Virtual Environments
+# ==============================================================================
 __pycache__/
 *.py[cod]
 *$py.class
@@ -25,19 +50,35 @@ ENV/
 build/
 dist/
 *.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
 
-# Vector Stores & Generated Data
+# ==============================================================================
+# Databases, Vector Stores & Runtime User Media
+# ==============================================================================
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
 chroma_db/
 backend_rag/chroma_db/
 qdrant_storage/
 backend_rag/qdrant_storage/
+backend_rag/data/chat_memory.db*
 backend_rag/data/extracted_images/
+backend_rag/data/user_uploads/
 
+# ==============================================================================
 # Flutter & Dart
+# ==============================================================================
 .dart_tool/
 .flutter-plugins
 .flutter-plugins-dependencies
 .packages
+.pub-cache/
+.pub/
 frontend/build/
 frontend/.dart_tool/
 frontend/.flutter-plugins
@@ -45,8 +86,12 @@ frontend/.flutter-plugins-dependencies
 frontend/.packages
 frontend/android/.gradle/
 frontend/android/local.properties
+frontend/android/key.properties
 
-# Operating System Files
+# ==============================================================================
+# Operating System & Local Screenshots (anchored to root so frontend/lib/screens/ is kept)
+# ==============================================================================
 .DS_Store
 Thumbs.db
-screens/
+desktop.ini
+/screens/
