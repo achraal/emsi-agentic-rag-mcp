@@ -46,5 +46,12 @@ class Settings(BaseSettings):
         populate_by_name=True,
     )
 
+    src_dir: Path = BASE_DIR / "src"
+    rag_server_path: Path = BASE_DIR / "src" / "mcp_servers" / "rag_server.py"
+    mem_server_path: Path = BASE_DIR / "src" / "mcp_servers" / "memory_server.py"
+    sqlite_db_path: Path = BASE_DIR / "data" / "chat_memory.db"
+    extracted_images_dir: Path = BASE_DIR / "data" / "extracted_images"
+    user_uploads_dir: Path = BASE_DIR / "data" / "user_uploads"
+
 
 settings = Settings()

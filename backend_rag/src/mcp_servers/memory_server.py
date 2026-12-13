@@ -21,7 +21,6 @@ def _init_db() -> None:
             """
         )
 
-
 _init_db()
 mcp = FastMCP("emsi-session-memory")
 
