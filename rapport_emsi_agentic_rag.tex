@@ -1,0 +1,590 @@
+\documentclass[11pt,a4paper,oneside]{report}
+
+% ==============================================================================
+% PACKAGES
+% ==============================================================================
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{listings}
+\usepackage{tcolorbox}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,backgrounds,calc}
+
+% ==============================================================================
+% COULEURS & STYLE EMSI
+% ==============================================================================
+\definecolor{emsiGreen}{HTML}{007A3D}
+\definecolor{emsiLight}{HTML}{ECFDF5}
+\definecolor{emsiDark}{HTML}{0F172A}
+\definecolor{emsiMuted}{HTML}{475569}
+\definecolor{emsiBlue}{HTML}{2563EB}
+\definecolor{emsiBorder}{HTML}{CBD5E1}
+\definecolor{codeBg}{HTML}{F8FAFC}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=emsiDark,
+    urlcolor=emsiGreen,
+    citecolor=emsiGreen,
+    pdftitle={Rapport Technique - EMSI Assistant RAG Agentique Multimodal},
+    pdfauthor={EMSI 5DSIG2}
+}
+
+% En-têtes et pieds de page
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textcolor{emsiMuted}{EMSI Assistant — RAG Agentique Multimodal}}
+\fancyhead[R]{\small\textcolor{emsiGreen}{\leftmark}}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% Titres de chapitres et sections
+\titleformat{\chapter}[display]
+  {\normalfont\huge\bfseries\color{emsiDark}}
+  {\textcolor{emsiGreen}{\chaptertitlename\ \thechapter}}{12pt}{\Huge}
+\titleformat{\section}
+  {\normalfont\Large\bfseries\color{emsiGreen}}{\thesection}{1em}{}
+\titleformat{\subsection}
+  {\normalfont\large\bfseries\color{emsiDark}}{\thesubsection}{1em}{}
+
+% Boîtes d'information
+\newtcolorbox{infobox}[1]{
+  colback=emsiLight,
+  colframe=emsiGreen,
+  fonttitle=\bfseries,
+  title=#1,
+  arc=3mm,
+  boxrule=0.8pt
+}
+
+\newtcolorbox{warnbox}[1]{
+  colback=codeBg,
+  colframe=emsiDark,
+  fonttitle=\bfseries,
+  title=#1,
+  arc=3mm,
+  boxrule=0.8pt
+}
+
+% Listings pour extraits de code / arborescence
+\lstset{
+  backgroundcolor=\color{codeBg},
+  basicstyle=\ttfamily\footnotesize,
+  breaklines=true,
+  frame=single,
+  rulecolor=\color{emsiBorder},
+  numbers=none,
+  showstringspaces=false,
+  literate={é}{{\'e}}1 {è}{{\`e}}1 {ê}{{\^e}}1 {à}{{\`a}}1 {ù}{{\`u}}1
+           {ç}{{\c{c}}}1 {ô}{{\^o}}1 {î}{{\^i}}1 {É}{{\'E}}1 {À}{{\`A}}1
+           {├}{|}1 {└}{|}1 {─}{-}1 {│}{|}1 {→}{->}1
+}
+
+\setlist[itemize]{itemsep=3pt, topsep=4pt}
+\setlist[enumerate]{itemsep=3pt, topsep=4pt}
+
+\begin{document}
+
+% ==============================================================================
+% PAGE DE GARDE
+% ==============================================================================
+\begin{titlepage}
+\centering
+\vspace*{1.2cm}
+{\Large\bfseries\textcolor{emsiGreen}{ÉCOLE MAROCAINE DES SCIENCES DE L'INGÉNIEUR (EMSI)}}\\[0.4cm]
+{\large 5\textsuperscript{ème} année — Filière 5DSIG2 • Développement Mobile \& IA}\\[2.2cm]
+
+\begin{tcolorbox}[colback=emsiLight,colframe=emsiGreen,arc=4mm,boxrule=1.2pt,width=0.95\textwidth]
+\centering
+\vspace{0.5cm}
+{\Huge\bfseries\textcolor{emsiDark}{EMSI Assistant}}\\[0.4cm]
+{\LARGE\bfseries\textcolor{emsiGreen}{Système RAG Agentique Multimodal}}\\[0.3cm]
+{\large Architecture Technique Complète : Flutter, Supabase, FastAPI, LangGraph,\\
+Model Context Protocol (MCP), Qdrant, Ollama, CLIP \& Bot Telegram}
+\vspace{0.5cm}
+\end{tcolorbox}
+
+\vspace{1.8cm}
+
+\begin{tabular}{rl}
+\textbf{Projet :} & \texttt{aitlahcen\_app} (Backend Python + Frontend Flutter) \\[0.2cm]
+\textbf{Documents indexés :} & \texttt{Brochure-EMSI.pdf} \& \texttt{Option-IIR.pdf} \\[0.2cm]
+\textbf{Modèles IA locaux :} & \texttt{qwen3.5:4b}, \texttt{bge-m3}, \texttt{clip-ViT-B-32}, \texttt{clip-ViT-B-32-multilingual-v1} \\[0.2cm]
+\textbf{Stockage :} & Qdrant (vecteurs \texttt{text} et \texttt{image}) + SQLite (\texttt{chat\_memory.db}) \\[0.2cm]
+\textbf{Canaux clients :} & Application mobile/web Flutter + Bot Telegram \\
+\end{tabular}
+
+\vfill
+{\large Rapport d'architecture et référence exhaustive du code source}\\
+{\small Décembre 2026}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ==============================================================================
+% CHAPITRE 1 : PRÉSENTATION GÉNÉRALE
+% ==============================================================================
+\chapter{Présentation Générale et Objectifs du Projet}
+
+\section{Contexte et problématique}
+L'assistant \textbf{EMSI Assistant} (\texttt{aitlahcen\_app}) est une plateforme complète de recherche augmentée par génération (\textit{Retrieval-Augmented Generation} — RAG) dédiée aux documents institutionnels de l'École Marocaine des Sciences de l'Ingénieur (EMSI) : la brochure générale (\texttt{Brochure-EMSI.pdf}) et la plaquette de la filière Ingénierie Informatique et Réseaux (\texttt{Option-IIR.pdf}).
+
+Un pipeline RAG classique (\textit{naïf}) présente plusieurs limites majeures dans un contexte académique et multimodal :
+\begin{itemize}
+    \item \textbf{Mono-modalité} : incapacité d'identifier une personne à partir d'une photo (ex. portrait du Directeur Général) ou de renvoyer un schéma/organigramme complet extrait du PDF.
+    \item \textbf{Absence d'auto-évaluation et de garde-fous} : vulnérabilité aux injections de prompt, réponses hors-sujet ou hallucinations sur les noms de campus, filières et modules.
+    \item \textbf{Couplage fort} : logique d'accès aux bases de données directement mélangée au code du LLM.
+    \item \textbf{Manque de transparence} : l'utilisateur attend une réponse longue sans voir les étapes de raisonnement de l'agent.
+\end{itemize}
+
+\section{Réponse architecturale apportée}
+Pour répondre à ces limites, le projet met en œuvre une architecture \textbf{Agentic RAG Multimodale} reposant sur :
+\begin{enumerate}
+    \item \textbf{Double indexation vectorielle dans Qdrant} : chaque page PDF possède un vecteur texte sémantique (\texttt{bge-m3}) et un vecteur visuel (\texttt{clip-ViT-B-32}), complétés par des points dédiés aux photos/portraits extraits.
+    \item \textbf{Orchestration LangGraph en 6 nœuds} : garde-fou d'entrée et réécriture contextuelle, planificateur multimodal hybride (lexical + vectoriel), \textit{CRAG Grader} avec recherche de repli, générateur ancré, audit \textbf{LLM-as-a-Judge} (avec 1 tentative de régénération) et finalisation/mémoire.
+    \item \textbf{Découplage via Model Context Protocol (MCP)} : les outils de recherche documentaire et la mémoire SQLite sont exposés par deux serveurs MCP indépendants communiquant via \texttt{stdio}.
+    \item \textbf{Double canal client} : une application \textbf{Flutter} sécurisée par \textbf{Supabase Auth} (streaming temps réel des étapes \texttt{[[STEP]]}, historique persistant et WebView Qdrant) et un \textbf{Bot Telegram} asynchrone avec feedback interactif.
+\end{enumerate}
+
+% ==============================================================================
+% CHAPITRE 2 : STACK TECHNOLOGIQUE
+% ==============================================================================
+\chapter{Technologies Utilisées et Rôle dans le Projet}
+
+Ce chapitre recense l'ensemble des technologies utilisées dans \texttt{aitlahcen\_app} et précise leur rôle exact dans l'architecture.
+
+\section{Vue d'ensemble des technologies}
+
+\begin{longtable}{>{\bfseries}p{4.2cm} p{3.2cm} p{8.2cm}}
+\toprule
+\textbf{Technologie} & \textbf{Couche} & \textbf{Rôle exact dans le projet} \\
+\midrule
+\endhead
+Python 3.13+ \& \texttt{uv} & Runtime Backend & Langage principal du backend ; \texttt{uv} assure la gestion rapide des dépendances via \texttt{pyproject.toml} et \texttt{uv.lock} (avec index PyTorch CPU). \\
+FastAPI \& Uvicorn & Serveur API & Expose les endpoints REST/streaming (\texttt{/ask}, \texttt{/ask/stream}, \texttt{/sessions}, \texttt{/history/\{id\}}, \texttt{/visualize}), sert les images statiques (\texttt{/images}, \texttt{/uploads}) et gère le \texttt{lifespan} du Bot Telegram. \\
+LangGraph & Orchestration IA & Modélise le graphe décisionnel cyclique (\texttt{StateGraph}) en 6 nœuds avec routage conditionnel (\texttt{guardrail}, \texttt{judge}) et streaming des mises à jour d'état. \\
+MCP (\texttt{FastMCP} \& \texttt{langchain-mcp-adapters}) & Protocoles d'outils & Standardise l'accès aux outils RAG (\texttt{emsi-rag-tools}) et à la mémoire (\texttt{emsi-session-memory}) via sous-processus \texttt{stdio}. \\
+Ollama (\texttt{qwen3.5:4b}) & LLM / VLM local & Exécute localement le modèle de langage/vision pour la reformulation, la génération ancrée (texte + image Base64) et l'audit JSON du Judge. \\
+Ollama (\texttt{bge-m3}) & Embeddings Texte & Génère les vecteurs denses multilingues de haute précision pour l'indexation et la recherche sémantique sur les brochures. \\
+SentenceTransformers (CLIP) & Embeddings Visuels & Encode les images (\texttt{clip-ViT-B-32}) et le texte multilingue (\texttt{clip-ViT-B-32-multilingual-v1}) pour le matching image$\to$image et texte$\to$image. \\
+Qdrant \& Docker Compose & Base Vectorielle & Stocke les points \texttt{page} et \texttt{photo} avec deux espaces vectoriels nommés (\texttt{text} et \texttt{image}) en distance Cosinus et filtrage sur métadonnées. \\
+PyMuPDF (\texttt{fitz}) \& Pillow & Traitement PDF/Image & Extrait le texte ordonné par blocs, rend chaque page à 150 DPI, extrait les photos (gestion SMask/CMYK), déduplique par MD5 et compresse les uploads utilisateur. \\
+SQLite (\texttt{sqlite3}) & Persistance Locale & Stocke les messages multi-tours (\texttt{messages}) via MCP et l'alignement des images par tour (\texttt{user\_upload\_history}) dans \texttt{data/chat\_memory.db}. \\
+Pydantic Settings & Configuration & Valide strictement au démarrage les variables d'environnement de \texttt{backend\_rag/.env} via la classe \texttt{Settings}. \\
+Vis-Network \& Tailwind CDN & Supervision Web & Génère côté backend une interface HTML interactive sur \texttt{/visualize} affichant le graphe de similarité cosinus des pages Qdrant et leurs payloads JSON. \\
+\texttt{python-telegram-bot} \& \texttt{httpx} & Canal Telegram & Reçoit les messages texte et photos en polling, consomme \texttt{/ask/stream} via \texttt{httpx}, met à jour la progression en direct et propose des boutons feedback. \\
+Flutter \& Dart & Frontend Client & Application multiplateforme (Android, iOS, Web, Desktop) offrant authentification, chat multimodal streamé, tiroir d'historique et WebView. \\
+Supabase (\texttt{supabase\_flutter}) & Authentification & Gère l'inscription, la connexion, la réinitialisation de mot de passe, la persistance de session et le routage réactif via \texttt{AuthGate}. \\
+\bottomrule
+\end{longtable}
+
+\section{Justification des choix clés}
+\begin{itemize}
+    \item \textbf{Inférence 100\% locale (Ollama + Qdrant + SQLite + CLIP)} : aucune donnée interne ou photo utilisateur ne transite vers des APIs LLM cloud tierces ; les variables \texttt{HF\_HUB\_OFFLINE=1} et \texttt{TRANSFORMERS\_OFFLINE=1} dans \texttt{rag\_server.py} garantissent un fonctionnement CLIP hors-ligne après téléchargement initial.
+    \item \textbf{Recherche hybride (Lexicale sans accents + BGE-M3 + routage IIR/Général)} : combine la précision exacte des mots-clés (noms propres, acronymes comme \texttt{IIR}, \texttt{2DSI}) et la compréhension sémantique de \texttt{bge-m3}, tout en équilibrant les résultats entre \texttt{Option-IIR.pdf} et \texttt{Brochure-EMSI.pdf}.
+    \item \textbf{Séparation MCP via \texttt{stdio}} : \texttt{graph.py} charge et met en cache les outils MCP une seule fois au démarrage (\texttt{\_cached\_mcp\_tools}), évitant de recharger \texttt{bge-m3} et \texttt{CLIP} à chaque requête HTTP.
+\end{itemize}
+
+% ==============================================================================
+% CHAPITRE 3 : ARCHITECTURE GLOBALE
+% ==============================================================================
+\chapter{Architecture Globale et Flux d'Exécution}
+
+\section{Schéma d'architecture du système}
+
+\begin{center}
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+    node distance=1.1cm and 1.2cm,
+    box/.style={rectangle, draw=emsiDark, rounded corners=4pt, fill=white, thick, align=center, minimum height=1.1cm, inner sep=6pt, font=\small},
+    greenbox/.style={box, draw=emsiGreen, fill=emsiLight},
+    darkbox/.style={box, draw=emsiDark, fill=codeBg},
+    arrow/.style={-{Stealth[length=2.5mm]}, thick, color=emsiDark}
+]
+
+% Clients
+\node[greenbox, minimum width=4.6cm] (flutter) {\textbf{Frontend Flutter}\\Auth Supabase • Chat Stream\\Historique SQLite • WebView};
+\node[greenbox, right=1.8cm of flutter, minimum width=4.6cm] (telegram) {\textbf{Bot Telegram}\\Polling texte \& photo\\Progression live • Feedback};
+
+% FastAPI
+\node[darkbox, below=1.2cm of {($(flutter)!0.5!(telegram)$)}, minimum width=10.8cm] (fastapi) {\textbf{Serveur FastAPI (\texttt{src/main.py})}\\Endpoints : \texttt{POST /ask}, \texttt{POST /ask/stream}, \texttt{GET /sessions}, \texttt{GET /history/\{id\}}, \texttt{GET /visualize}\\Fichiers statiques : \texttt{/images} (extraits PDF) \& \texttt{/uploads} (photos utilisateur)};
+
+% LangGraph
+\node[box, below=1.1cm of fastapi, minimum width=10.8cm] (langgraph) {\textbf{Pipeline Agentique LangGraph (\texttt{src/agent/})}\\1. \texttt{guardrail} $\to$ 2. \texttt{planner} $\to$ 3. \texttt{grader} $\to$ 4. \texttt{generator} $\to$ 5. \texttt{judge} (retry $\le$ 1) $\to$ 6. \texttt{finalize}};
+
+% MCP Servers
+\node[greenbox, below left=1.2cm and -2.2cm of langgraph, minimum width=4.8cm] (mcprag) {\textbf{Serveur MCP RAG (\texttt{stdio})}\\(\texttt{rag\_server.py})\\Tools : \texttt{search\_text\_docs},\\\texttt{search\_visual\_match}, \texttt{get\_full\_page}};
+\node[greenbox, below right=1.2cm and -2.2cm of langgraph, minimum width=4.8cm] (mcpmem) {\textbf{Serveur MCP Memory (\texttt{stdio})}\\(\texttt{memory\_server.py})\\Tools : \texttt{get\_chat\_history},\\\texttt{save\_interaction}};
+
+% Storage / Models
+\node[darkbox, below=1.0cm of mcprag, minimum width=4.8cm] (qdrant) {\textbf{Qdrant (Docker :6333)} + \textbf{CLIP}\\Vecteurs \texttt{text} (BGE-M3) \& \texttt{image}};
+\node[darkbox, below=1.0cm of mcpmem, minimum width=4.8cm] (sqlite) {\textbf{SQLite (\texttt{chat\_memory.db})}\\Tables \texttt{messages} \& \texttt{user\_upload\_history}};
+\node[darkbox, right=0.8cm of langgraph, minimum width=3.0cm] (ollama) {\textbf{Ollama (:11434)}\\\texttt{qwen3.5:4b}\\\texttt{bge-m3}};
+
+% Arrows
+\draw[arrow] (flutter.south) -- node[left, font=\scriptsize] {\texttt{/ask/stream}, \texttt{/sessions}} (flutter.south |- fastapi.north);
+\draw[arrow] (telegram.south) -- node[right, font=\scriptsize] {\texttt{/ask/stream}} (telegram.south |- fastapi.north);
+\draw[arrow] (fastapi) -- (langgraph);
+\draw[arrow] (langgraph.south -| mcprag.north) -- node[left, font=\scriptsize] {MCP \texttt{stdio}} (mcprag.north);
+\draw[arrow] (langgraph.south -| mcpmem.north) -- node[right, font=\scriptsize] {MCP \texttt{stdio}} (mcpmem.north);
+\draw[arrow] (mcprag) -- (qdrant);
+\draw[arrow] (mcpmem) -- (sqlite);
+\draw[arrow] (langgraph.east) -- (ollama.west);
+
+\end{tikzpicture}%
+}
+\end{center}
+
+\section{Arborescence complète du projet}
+\begin{lstlisting}
+aitlahcen_app/
+├── backend_rag/
+│   ├── data/                                # Données locales non versionnées
+│   │   ├── Brochure-EMSI.pdf                # Brochure générale EMSI
+│   │   ├── Option-IIR.pdf                   # Brochure Option IIR
+│   │   ├── chat_memory.db                   # Base SQLite (historique + médias)
+│   │   ├── extracted_images/                # Rendus 150 DPI & photos extraites
+│   │   └── user_uploads/                    # Photos envoyées par les utilisateurs
+│   ├── src/
+│   │   ├── agent/
+│   │   │   ├── __init__.py
+│   │   │   ├── graph.py                     # Compilation graphe LangGraph & client MCP
+│   │   │   ├── guardrails.py                # Sécurité entrée/sortie & hors-périmètre
+│   │   │   ├── nodes.py                     # 6 nœuds du workflow agentique
+│   │   │   └── state.py                     # Définition TypedDict AgentState
+│   │   ├── mcp_servers/
+│   │   │   ├── __init__.py
+│   │   │   ├── rag_server.py                # Serveur MCP Qdrant + BGE-M3 + CLIP
+│   │   │   └── memory_server.py             # Serveur MCP SQLite (mémoire session)
+│   │   ├── config.py                        # Settings Pydantic (.env)
+│   │   ├── ingestion.py                     # Pipeline PyMuPDF -> Qdrant
+│   │   ├── main.py                          # API FastAPI, streaming & /visualize
+│   │   └── telegram_bot.py                  # Bot Telegram asynchrone
+│   ├── .env.example                         # Modèle variables backend
+│   ├── pyproject.toml                       # Dépendances Python >= 3.13 (uv)
+│   └── README.md
+├── frontend/
+│   ├── lib/
+│   │   ├── screens/
+│   │   │   ├── home_page.dart               # Accueil & navigation post-connexion
+│   │   │   ├── login_page.dart              # Authentification Supabase
+│   │   │   ├── register_page.dart           # Création de compte Supabase
+│   │   │   ├── rag_chat_screen.dart         # Chat multimodal streamé & historique
+│   │   │   └── qdrant_visualizer_screen.dart# WebView /visualize
+│   │   ├── services/
+│   │   │   └── chat_history_service.dart    # Client HTTP /sessions & /history/{id}
+│   │   ├── main.dart                        # Point d'entrée, dotenv, Supabase, AuthGate
+│   │   └── supabase_config.dart             # Configuration Supabase (.env)
+│   ├── .env.example                         # Modèle variables frontend
+│   ├── pubspec.yaml                         # Dépendances Flutter
+│   └── README.md
+├── CAHIER_DE_TESTS.md                       # Plan de validation fonctionnelle & sécurité
+├── docker-compose.yml                       # Conteneur Qdrant (ports 6333 & 6334)
+├── .gitignore                               # Protection secrets, DB, médias & builds
+└── README.md                                # Documentation racine
+\end{lstlisting}
+
+\section{Cycle de vie détaillé d'une requête utilisateur}
+\begin{enumerate}
+    \item \textbf{Réception} : Flutter ou Telegram envoie une requête JSON \texttt{POST /ask/stream} contenant \texttt{question}, \texttt{session\_id}, \texttt{channel} et optionnellement \texttt{image\_base64}.
+    \item \textbf{Persistance image temporaire} : si \texttt{image\_base64} est présente, \texttt{\_save\_temp\_image} crée un fichier JPEG temporaire pour CLIP/VLM et sauvegarde une copie compressée dans \texttt{data/user\_uploads/}.
+    \item \textbf{Exécution LangGraph en streaming} (\texttt{stream\_agentic\_rag}) :
+    \begin{itemize}
+        \item \texttt{guardrail} vérifie les injections/hors-sujet ; en cas de blocage, court-circuite vers \texttt{finalize}. Sinon, charge l'historique via MCP (\texttt{get\_chat\_history}) et reformule les relances courtes à pronoms.
+        \item \texttt{planner} lance \texttt{search\_visual\_match} (CLIP image$\to$image) si une photo est jointe ; à défaut de correspondance visuelle directe, exécute \texttt{search\_text\_docs} (lexical + \texttt{bge-m3}).
+        \item \texttt{grader} filtre les passages ayant un score $\ge 0.15$ ou lance une requête de secours préfixée par \texttt{"EMSI ..."}.
+        \item \texttt{generator} construit le prompt système strict (10 règles + balise \texttt{<user\_query>}), y joint éventuellement l'image utilisateur encodée en miniature Base64 (max 384px) et appelle \texttt{qwen3.5:4b}.
+        \item \texttt{judge} audite le brouillon en mode JSON (\texttt{temperature=0.0}) pour vérifier l'absence d'hallucination. En cas de rejet, renvoie vers \texttt{generator} (maximum 1 retry).
+        \item \texttt{finalize} extrait \texttt{SOURCE\_REF}, attache l'image de réponse pertinente (\texttt{page\_image\_filename} pour les schémas/cartes/organigrammes ou \texttt{image\_filename} pour les portraits) et sauvegarde l'échange dans SQLite via \texttt{save\_interaction}.
+    \end{itemize}
+    \item \textbf{Diffusion client} : FastAPI envoie chaque étape sous forme \texttt{[[STEP]] ...} puis émet \texttt{[[ANSWER]] ...} (Flutter) ou \texttt{[[JSON]] ...} (Telegram), et enregistre les médias du tour dans \texttt{user\_upload\_history}.
+\end{enumerate}
+
+% ==============================================================================
+% CHAPITRE 4 : DOCUMENTATION EXHAUSTIVE DU BACKEND
+% ==============================================================================
+\chapter{Documentation Exhaustive du Backend (\texttt{backend\_rag/})}
+
+\section{\texttt{backend\_rag/src/config.py} — Configuration centralisée}
+Ce module centralise l'ensemble des paramètres de l'application chargés strictement depuis \texttt{backend\_rag/.env} via \texttt{pydantic\_settings.BaseSettings}.
+
+\begin{itemize}
+    \item \textbf{Constante \texttt{BASE\_DIR}} : pointe vers le dossier racine \texttt{backend\_rag/}.
+    \item \textbf{Classe \texttt{Settings(BaseSettings)}} :
+    \begin{itemize}
+        \item \textit{Champs Ollama \& Modèles} : \texttt{ollama\_base\_url}, \texttt{embedding\_model}, \texttt{llm\_model}, \texttt{clip\_image\_model}, \texttt{clip\_text\_model}.
+        \item \textit{Champs Qdrant} : \texttt{qdrant\_host}, \texttt{qdrant\_port}, \texttt{qdrant\_collection\_name}, \texttt{qdrant\_text\_vector}, \texttt{qdrant\_image\_vector}, \texttt{rag\_k\_neighbors}.
+        \item \textit{Champs API \& Telegram} : \texttt{api\_host}, \texttt{api\_port}, \texttt{rag\_api\_url}, \texttt{telegram\_bot\_token}.
+        \item \textit{Chemins internes} : \texttt{src\_dir}, \texttt{rag\_server\_path}, \texttt{mem\_server\_path}, \texttt{sqlite\_db\_path} (\texttt{data/chat\_memory.db}), \texttt{extracted\_images\_dir} (\texttt{data/extracted\_images}), \texttt{user\_uploads\_dir} (\texttt{data/user\_uploads}).
+        \item \textbf{Propriété \texttt{qdrant\_url(self) -> str}} : construit dynamiquement l'URL HTTP complète \texttt{http://\{qdrant\_host\}:\{qdrant\_port\}}.
+        \item \textbf{\texttt{model\_config}} : configure \texttt{SettingsConfigDict} avec \texttt{env\_file=BASE\_DIR / ".env"}, encodage UTF-8, \texttt{extra="ignore"} et \texttt{populate\_by\_name=True}.
+    \end{itemize}
+    \item \textbf{Instance globale \texttt{settings = Settings()}} : importée par tous les modules backend.
+\end{itemize}
+
+\section{\texttt{backend\_rag/src/ingestion.py} — Pipeline d'ingestion multimodale}
+Script exécutable hors-ligne qui réinitialise la collection Qdrant, extrait texte et visuels des PDFs (\texttt{Brochure-EMSI.pdf} en catégorie \texttt{general}, \texttt{Option-IIR.pdf} en catégorie \texttt{iir}) ainsi que les éventuelles images de \texttt{data/images/}, puis insère des points double-vecteur dans Qdrant.
+
+\begin{itemize}
+    \item \textbf{Constantes} : \texttt{MIN\_IMG\_SIZE = 160} (filtre les icônes $<160$ px), \texttt{MAX\_ASPECT\_RATIO = 3.5} (filtre les bandeaux décoratifs), \texttt{EMBED\_BATCH = 32}.
+    \item \textbf{\texttt{render\_page\_as\_pil(page: fitz.Page, dpi: int = 150) -> Image.Image}} : rend une page PDF complète en image PIL RGB à 150 DPI via \texttt{page.get\_pixmap(dpi=dpi, alpha=False)} pour préserver tous les schémas, tableaux et cartes.
+    \item \textbf{\texttt{load\_pil\_from\_pdf(doc: fitz.Document, xref: int, base\_image: dict)}} : charge une image intégrée au PDF en gérant les masques de transparence (\texttt{smask}, fusionnés sur fond blanc) et les conversions d'espace colorimétrique CMYK vers RGB.
+    \item \textbf{\texttt{extract\_clean\_page\_text(page: fitz.Page) -> str}} : récupère les blocs textuels (\texttt{block[6] == 0}), les trie en ordre de lecture naturel (bandes verticales de 25 px puis gauche$\to$droite) et normalise les espaces.
+    \item \textbf{Logique de vectorisation et d'upsert} :
+    \begin{enumerate}
+        \item Supprime et recrée la collection Qdrant avec deux vecteurs nommés en distance Cosinus : \texttt{"text"} (dimension \texttt{bge-m3}) et \texttt{"image"} (dimension \texttt{clip-ViT-B-32}, 512 par défaut).
+        \item Génère un point \texttt{type="page"} par page (rendu \texttt{<pdf>\_page\_<n>.jpg} + référence vers la plus grande photo extraite de la page).
+        \item Extrait chaque photo non-décorative (hors fonds couvrant $>85\%$ de la page), déduplique par hash MD5, sauvegarde \texttt{<pdf>\_p<n>\_photo<k>.jpg} et crée un point dédié \texttt{type="photo"} indexé par son propre vecteur CLIP image tout en conservant le texte de la page pour contextualisation.
+        \item Parcourt \texttt{data/images/} si présent pour indexer des visuels externes (\texttt{type="image"}).
+        \item Effectue l'upsert dans Qdrant par lots de 50 points.
+    \end{enumerate}
+\end{itemize}
+
+\section{\texttt{backend\_rag/src/agent/state.py} — État partagé LangGraph}
+Définit \texttt{AgentState(TypedDict)}, la structure de données immuable/mise à jour à chaque nœud du graphe LangGraph :
+\begin{itemize}
+    \item \texttt{session\_id: str} et \texttt{channel: Literal["flutter", "telegram"]} : identifiant de discussion et canal d'origine.
+    \item \texttt{raw\_question: str} et \texttt{standalone\_question: str} : question brute et question éventuellement reformulée avec l'historique.
+    \item \texttt{temp\_image\_path: Optional[str]} : chemin temporaire de l'image envoyée par l'utilisateur.
+    \item \texttt{is\_blocked: bool} : indicateur de blocage sécurité/hors-périmètre.
+    \item \texttt{chat\_history: list[dict]} : derniers échanges récupérés depuis SQLite via MCP.
+    \item \texttt{retrieved\_contexts: list[dict]} : passages/pages retenus depuis Qdrant.
+    \item \texttt{matched\_image\_b64: Optional[str]} et \texttt{visual\_match\_info: Optional[dict]} : nom du fichier image retenu pour la réponse et métadonnées du match CLIP.
+    \item \texttt{draft\_answer: str}, \texttt{judge\_verdict: dict}, \texttt{retry\_count: int}, \texttt{final\_answer: str} : cycle de génération, d'audit anti-hallucination et réponse validée.
+    \item \texttt{status\_trace: list[str]} : liste chronologique des étapes diffusées en streaming.
+\end{itemize}
+
+\section{\texttt{backend\_rag/src/agent/guardrails.py} — Sécurité et périmètre}
+Protège le pipeline contre les attaques par injection de prompt et les questions manifestement hors-sujet avant tout appel coûteux au LLM.
+\begin{itemize}
+    \item \textbf{Messages normalisés} : \texttt{MSG\_SECURITY\_ALERT}, \texttt{MSG\_OUT\_OF\_SCOPE}, \texttt{MSG\_NOT\_FOUND}.
+    \item \textbf{Listes de motifs} : \texttt{INJECTION\_PATTERNS} (17 expressions régulières ciblant \texttt{</user\_query>}, \texttt{</system>}, \texttt{[/?inst]}, \texttt{ignore ... instructions}, \texttt{tu es maintenant}, \texttt{jailbreak}, \texttt{bypass}, etc.), \texttt{EMSI\_DOMAIN\_KEYWORDS} (38 termes liés à l'EMSI), \texttt{OFF\_TOPIC\_PATTERNS} (cuisine, météo, football, cinéma, crypto, blagues).
+    \item \textbf{\texttt{\_strip\_accents(text: str) -> str}} : normalise une chaîne en NFKD et supprime les diacritiques pour fiabiliser les regex.
+    \item \textbf{\texttt{check\_input\_safety(question: str, has\_image: bool = False) -> tuple[bool, str]}} : vérifie d'abord les motifs d'injection sur la question brute et désaccentuée ; si aucune image n'est jointe et qu'aucun mot-clé du domaine EMSI n'apparaît, rejette les requêtes correspondant à \texttt{OFF\_TOPIC\_PATTERNS}.
+    \item \textbf{\texttt{sanitize\_output(text: str) -> str}} : supprime d'éventuels artefacts de balises internes (\texttt{[/INST]}, \texttt{</s>}, \texttt{<user\_query>}, \texttt{</user\_query>}) dans la sortie du modèle.
+\end{itemize}
+
+\section{\texttt{backend\_rag/src/agent/nodes.py} — Les 6 nœuds du graphe agentique}
+Ce fichier instancie deux clients \texttt{ChatOllama} (\texttt{llm} avec \texttt{temperature=0.1, num\_ctx=8192, num\_predict=1600, reasoning=False} et \texttt{judge\_llm} avec \texttt{temperature=0.0, num\_predict=180, format="json"}) ainsi que les listes \texttt{VISUAL\_KEYWORDS}, \texttt{FULL\_PAGE\_KEYWORDS} et \texttt{FOLLOWUP\_PRONOUNS}.
+
+\subsection*{Fonctions utilitaires}
+\begin{itemize}
+    \item \textbf{\texttt{\_encode\_temp\_image\_b64(img\_path: str, max\_size: int = 384) -> str | None}} : redimensionne l'image utilisateur à 384 px max et l'encode en JPEG Base64 (qualité 80) pour le VLM \texttt{qwen3.5:4b}.
+    \item \textbf{\texttt{\_unwrap\_mcp\_list(raw) -> list[dict]}} et \textbf{\texttt{\_unwrap\_mcp\_dict(raw) -> dict}} : normalisent les retours d'outils MCP (chaînes JSON brutes ou blocs LangChain \texttt{\{"type": "text", "text": "..."\}}).
+    \item \textbf{\texttt{\_parse\_source\_ref(text: str) -> tuple[str | None, int | None]}} : extrait le nom de fichier PDF et le numéro de page depuis une ligne \texttt{SOURCE\_REF: fichier.pdf | page}.
+    \item \textbf{\texttt{\_strip\_source\_ref(text: str) -> str}} : supprime la balise technique \texttt{SOURCE\_REF} lors de l'injection de l'historique ou de l'audit du Judge.
+\end{itemize}
+
+\subsection*{Nœuds LangGraph}
+\begin{enumerate}
+    \item \textbf{\texttt{guardrail\_and\_rewrite\_node(state, mcp\_tools) -> dict}} (Nœud 1/6) :
+    Appelle \texttt{check\_input\_safety} ; en cas d'alerte, positionne \texttt{is\_blocked=True}. Sinon, invoque l'outil MCP \texttt{get\_chat\_history} (limite 6 messages). Si la question est une relance courte ($\le 10$ mots, sans image, contenant un pronom de \texttt{FOLLOWUP\_PRONOUNS}), utilise \texttt{llm} pour résoudre les pronoms en une question autonome en français.
+    \item \textbf{\texttt{agent\_planner\_node(state, mcp\_tools) -> dict}} (Nœud 2/6) :
+    Si une image utilisateur est présente, appelle \texttt{search\_visual\_match} via MCP (CLIP image$\to$image) ; en cas de correspondance trouvée, injecte le contexte associé et sélectionne l'image finale (page complète si \texttt{FULL\_PAGE\_KEYWORDS} est détecté, sinon la photo correspondante). Si aucun match visuel direct n'est trouvé, invoque \texttt{search\_text\_docs} (recherche hybride lexicale + \texttt{bge-m3}), puis déduplique les pages par \texttt{(source, page)}.
+    \item \textbf{\texttt{retrieval\_grader\_node(state, mcp\_tools) -> dict}} (Nœud 3/6) :
+    Implémente le filtre CRAG en conservant les extraits de score $\ge 0.15$. Si aucun extrait ne passe ce seuil, déclenche une recherche de secours \texttt{search\_text\_docs} avec la requête préfixée par \texttt{"EMSI "}.
+    \item \textbf{\texttt{generator\_node(state) -> dict}} (Nœud 4/6) :
+    Assemble jusqu'à 6 documents du contexte et les 4 derniers messages d'historique (hors match visuel direct). Applique un \texttt{sys\_prompt} à 10 règles strictes (fidélité, exhaustivité sur les filières/campus, isolation de la requête utilisateur dans \texttt{<user\_query>}, langue française, interdiction de liens markdown images générés par le LLM, balise finale obligatoire \texttt{SOURCE\_REF}). En cas de retry après rejet du Judge, ajoute la consigne de correction issue du \texttt{feedback}. Si \texttt{temp\_img} existe, envoie un message multimodal texte + \texttt{image\_url} Base64 au VLM. Nettoie la réponse avec \texttt{sanitize\_output}.
+    \item \textbf{\texttt{llm\_as\_a\_judge\_node(state) -> dict}} (Nœud 5/6) :
+    Court-circuite la validation si la réponse est un refus légitime (\texttt{MSG\_NOT\_FOUND}, \texttt{MSG\_OUT\_OF\_SCOPE}, \texttt{MSG\_SECURITY\_ALERT}). Sinon, demande à \texttt{judge\_llm} (sortie JSON stricte) de vérifier que les faits principaux (noms, titres, filières, campus, chiffres) proviennent bien du contexte fourni. Retourne \texttt{final\_answer} si validé, sinon incrémente \texttt{retry\_count} avec le \texttt{feedback}.
+    \item \textbf{\texttt{finalize\_and\_save\_node(state, mcp\_tools) -> dict}} (Nœud 6/6) :
+    Si le Judge n'a pas validé après retry, impose \texttt{MSG\_NOT\_FOUND} sans image. Nettoie une éventuelle phrase parasite \texttt{MSG\_NOT\_FOUND} collée après une vraie réponse. Pour une réponse valide, résout \texttt{SOURCE\_REF} (avec repli sur le premier document du contexte) et sélectionne l'image à joindre si la question est visuelle (\texttt{VISUAL\_KEYWORDS}) ou accompagnée d'une photo (en consultant au besoin \texttt{get\_full\_page} via MCP, tout en évitant d'afficher la couverture \texttt{Option-IIR.pdf} page 1 sauf si un schéma pleine page est demandé). Enfin, si la requête n'est pas bloquée, enregistre le tour dans SQLite via \texttt{save\_interaction}.
+\end{enumerate}
+
+\section{\texttt{backend\_rag/src/agent/graph.py} — Orchestration LangGraph \& Client MCP}
+\begin{itemize}
+    \item \textbf{\texttt{\_route\_after\_guardrail(state) -> str}} : retourne \texttt{"finalize"} si \texttt{is\_blocked} est vrai, sinon \texttt{"planner"}.
+    \item \textbf{\texttt{\_route\_after\_judge(state) -> str}} : retourne \texttt{"generator"} si le Judge a rejeté la réponse (\texttt{is\_grounded == False}), que \texttt{retry\_count <= 1} et que \texttt{final\_answer} est vide ; sinon \texttt{"finalize"}.
+    \item \textbf{\texttt{\_get\_mcp\_tools() -> dict}} : initialise et met en cache (\texttt{\_cached\_mcp\_tools}) un \texttt{MultiServerMCPClient} lançant \texttt{rag\_server.py} et \texttt{memory\_server.py} en transport \texttt{stdio} avec \texttt{PYTHONPATH} configuré sur \texttt{src/}.
+    \item \textbf{\texttt{\_build\_compiled\_graph(mcp\_tools: dict)}} : construit le \texttt{StateGraph(AgentState)}, enregistre les 6 nœuds, définit \texttt{guardrail} comme point d'entrée, branche les arêtes conditionnelles et compile le graphe.
+    \item \textbf{\texttt{\_create\_initial\_state(question, session\_id, channel, temp\_image\_path) -> AgentState}} : initialise toutes les clés du dictionnaire d'état.
+    \item \textbf{\texttt{run\_agentic\_rag(...) -> dict}} : exécute le graphe complet via \texttt{app.ainvoke} (utilisé par \texttt{/ask}).
+    \item \textbf{\texttt{stream\_agentic\_rag(...) -> AsyncGenerator[dict, None]}} : itère sur \texttt{app.astream(state, stream\_mode="updates")}, émet en temps réel chaque étape (\texttt{\{"type": "step", "step": ...\}}) ainsi que des indicateurs d'avancement (\texttt{NODE\_START\_HINTS}), puis émet le résultat final (\texttt{\{"type": "result", "data": ...\}}) utilisé par \texttt{/ask/stream}.
+\end{itemize}
+
+\section{\texttt{backend\_rag/src/mcp\_servers/rag\_server.py} — Serveur MCP RAG}
+Serveur \texttt{FastMCP("emsi-rag-tools")} exécuté en sous-processus \texttt{stdio}. Configure l'environnement hors-ligne HuggingFace (\texttt{HF\_HUB\_OFFLINE=1}, \texttt{TRANSFORMERS\_OFFLINE=1}), initialise \texttt{QdrantClient}, \texttt{OllamaEmbeddings} (\texttt{bge-m3}) et \texttt{SentenceTransformer} (\texttt{clip-ViT-B-32}, chargement paresseux pour \texttt{clip-ViT-B-32-multilingual-v1}).
+
+\begin{itemize}
+    \item \textbf{\texttt{\_log(msg: str)}} : journalise sur \texttt{stderr} afin de ne pas corrompre le canal \texttt{stdout} réservé au protocole MCP.
+    \item \textbf{\texttt{\_norm(text: str) -> str}} : met en minuscules et supprime les accents.
+    \item \textbf{\texttt{\_get\_clip\_text\_encoder()}} : charge paresseusement \texttt{clip\_text\_model} en mode local uniquement.
+    \item \textbf{\texttt{\_build\_text\_filter(category: str | None) -> models.Filter}} : exclut les points \texttt{metadata.type == "photo"} (pour éviter les doublons lors des recherches texte) et filtre optionnellement par \texttt{metadata.category} (\texttt{"iir"} ou \texttt{"general"}).
+    \item \textbf{\texttt{\_format\_hit(payload: dict, score: float) -> dict}} : formate chaque résultat Qdrant avec \texttt{text}, \texttt{source}, \texttt{page}, \texttt{category}, \texttt{image\_filename}, \texttt{page\_image\_filename} et \texttt{score}.
+    \item \textbf{Outil MCP \texttt{search\_text\_docs(query, category=None, top\_k=settings.rag\_k\_neighbors) -> list[dict]}} :
+    Combine : (1) un scoring lexical normalisé sur jusqu'à 200 pages (mots $\ge 4$ caractères hors \texttt{STOP\_WORDS}, avec lemmatisation basique du pluriel, score dans $[0.55, 1.0]$ pour les 4 meilleurs matchs) ; (2) une recherche vectorielle \texttt{bge-m3} dans Qdrant. Si la requête contient un mot-clé \texttt{IIR\_KEYWORDS}, partage équitablement \texttt{top\_k} entre la catégorie \texttt{"iir"} et \texttt{"general"}.
+    \item \textbf{Outil MCP \texttt{search\_visual\_match(image\_path=None, text\_query=None) -> dict}} :
+    Encode soit l'image via \texttt{clip\_img\_model} (seuil Cosinus $\ge 0.52$), soit le texte via \texttt{\_get\_clip\_text\_encoder()} (seuil $\ge 0.22$), interroge le vecteur nommé \texttt{image} dans Qdrant (\texttt{limit=3}) et retourne la meilleure correspondance si le seuil est atteint.
+    \item \textbf{Outil MCP \texttt{get\_full\_page(doc\_name: str, page\_num: int) -> dict}} :
+    Récupère via \texttt{qdrant.scroll} le texte complet et les noms de fichiers images associés à un couple \texttt{(source, page)} précis.
+\end{itemize}
+
+\section{\texttt{backend\_rag/src/mcp\_servers/memory\_server.py} — Serveur MCP Mémoire}
+Serveur \texttt{FastMCP("emsi-session-memory")} gérant la base SQLite \texttt{data/chat\_memory.db}.
+\begin{itemize}
+    \item \textbf{\texttt{\_init\_db() -> None}} : crée au démarrage la table \texttt{messages(id, session\_id, role, content, created\_at)}.
+    \item \textbf{Outil MCP \texttt{get\_chat\_history(session\_id: str, limit: int = 6) -> list[dict]}} : retourne les \texttt{limit} derniers messages d'une session dans l'ordre chronologique.
+    \item \textbf{Outil MCP \texttt{save\_interaction(session\_id: str, user\_msg: str, assistant\_msg: str) -> str}} : insère en base le couple question utilisateur et réponse validée par le Judge, puis retourne \texttt{"saved"}.
+\end{itemize}
+
+\section{\texttt{backend\_rag/src/main.py} — API FastAPI, Streaming \& Visualiseur}
+Point d'entrée serveur exposant l'API REST, le streaming, les fichiers statiques et le cycle de vie du bot Telegram.
+
+\subsection*{Cycle de vie et médias}
+\begin{itemize}
+    \item \textbf{\texttt{lifespan(app: FastAPI)}} : démarre le Bot Telegram en tâche asynchrone (\texttt{initialize}, \texttt{start}, \texttt{start\_polling}) si \texttt{TELEGRAM\_BOT\_TOKEN} est configuré, et l'arrête proprement à l'extinction.
+    \item \textbf{Montages statiques \& CORS} : autorise CORS (\texttt{allow\_origins=["*"]}) et monte \texttt{/images} sur \texttt{extracted\_images\_dir} et \texttt{/uploads} sur \texttt{user\_uploads\_dir}.
+    \item \textbf{Classe \texttt{Query(BaseModel)}} : schéma d'entrée unifié (\texttt{question}, \texttt{image\_base64}, \texttt{session\_id="flutter\_default"}, \texttt{channel="flutter"}).
+    \item \textbf{\texttt{\_resolve\_memory\_db\_path() -> str}} : résout le chemin absolu de \texttt{chat\_memory.db}.
+    \item \textbf{\texttt{\_init\_upload\_history\_table(db\_path: str)}} : crée la table \texttt{user\_upload\_history(id, session\_id, filename, response\_image, created\_at)} avec migration douce de colonne et index \texttt{idx\_upload\_session}.
+    \item \textbf{\texttt{\_record\_turn\_media(session\_id, user\_filename, response\_image)}} : enregistre exactement les noms de fichiers (image envoyée + image retournée) associés à chaque tour non bloqué.
+    \item \textbf{\texttt{\_persist\_user\_upload(session\_id, pil\_img) -> Optional[str]}} : sauvegarde une copie JPEG (max 1024 px, qualité 85) dans \texttt{data/user\_uploads/}.
+    \item \textbf{\texttt{\_save\_temp\_image(image\_base64, session\_id) -> tuple}} : décode le Base64, crée un fichier temporaire JPEG pour CLIP/VLM et appelle \texttt{\_persist\_user\_upload}.
+    \item \textbf{\texttt{\_get\_session\_turn\_media(session\_id) -> list[tuple[str, str]]}} : restitue chronologiquement les couples \texttt{(user\_filename, response\_image)}.
+    \item \textbf{\texttt{\_clean\_answer\_for\_flutter(raw\_answer: str) -> str}} : transforme \texttt{SOURCE\_REF: doc | page} en citation lisible \texttt{*Source : doc (Page page)*}.
+    \item \textbf{\texttt{\_find\_page\_image\_filename(source\_pdf, page\_num)}} : fonction de repli recherchant une image extraite pour d'anciens messages sans \texttt{response\_image}.
+\end{itemize}
+
+\subsection*{Endpoints HTTP}
+\begin{itemize}
+    \item \textbf{\texttt{GET /sessions(prefix="flutter\_")}} : requête SQL sur \texttt{messages} regroupée par \texttt{session\_id} (jusqu'à 30 sessions les plus récentes), retournant \texttt{id}, \texttt{title} (tronqué à 42 caractères) et \texttt{updatedAt}.
+    \item \textbf{\texttt{GET /history/\{session\_id\}(limit=20)}} : appelle l'outil MCP \texttt{get\_chat\_history}, réaligne chaque tour utilisateur/assistant avec les médias de \texttt{user\_upload\_history} (\texttt{/uploads/...} et \texttt{/images/...}), nettoie \texttt{SOURCE\_REF} et retourne la liste ordonnée des messages.
+    \item \textbf{\texttt{POST /ask}} : exécute \texttt{run\_agentic\_rag}, enregistre les médias du tour, retourne du JSON pour \texttt{channel="telegram"} ou un flux mot-par-mot (\texttt{StreamingResponse}) avec en-têtes \texttt{X-RAG-Mode} et \texttt{X-RAG-Retrieved} pour Flutter.
+    \item \textbf{\texttt{POST /ask/stream}} : exécute \texttt{stream\_agentic\_rag}, émet les lignes \texttt{[[STEP]] <label>} en direct au fil des nœuds LangGraph, sauvegarde les médias du tour puis émet \texttt{[[JSON]] \{...\}} (Telegram) ou \texttt{[[ANSWER]] <texte\_markdown>} (Flutter). Supprime le fichier temporaire dans le bloc \texttt{finally}.
+    \item \textbf{\texttt{GET /visualize}} : extrait jusqu'à 300 points \texttt{page} (hors \texttt{photo}) de Qdrant, calcule les 3 plus proches voisins par similarité cosinus ($> 0.52$) entre vecteurs \texttt{text}, et génère une page HTML complète (Tailwind + Vis-Network) permettant filtrage par mot-clé, recadrage, activation/désactivation de la physique et inspection du payload JSON + aperçu image.
+\end{itemize}
+
+\section{\texttt{backend\_rag/src/telegram\_bot.py} — Canal Telegram}
+Implémente l'interface conversationnelle Telegram en polling asynchrone, soit intégrée dans FastAPI, soit exécutable de façon autonome via \texttt{main()}.
+\begin{itemize}
+    \item \textbf{\texttt{\_format\_telegram\_answer(raw\_answer: str) -> str}} : convertit les titres Markdown (\texttt{\#}) en gras Telegram (\texttt{*}), les puces en \texttt{•}, et formate \texttt{SOURCE\_REF} en pied de message \texttt{📄 *Source :* ...}.
+    \item \textbf{\texttt{\_send\_telegram\_markdown(update, text, reply\_markup)}} : envoie un message tronqué à 4096 caractères en \texttt{parse\_mode="Markdown"} avec repli automatique en texte brut si Telegram rejette la syntaxe Markdown.
+    \item \textbf{\texttt{start\_cmd(update, context)}} : répond à \texttt{/start} par un message d'accueil présentant les capacités texte et photo.
+    \item \textbf{\texttt{handle\_message(update, context)}} : télécharge la photo éventuellement jointe en Base64, crée un message d'attente \texttt{status\_msg}, lance une coroutine \texttt{\_heartbeat} (rafraîchissement toutes les 4s avec chronomètre), appelle \texttt{/ask/stream} via \texttt{httpx.AsyncClient.stream} (session \texttt{tg\_\{chat\_id\}}, canal \texttt{"telegram"}), met à jour \texttt{status\_msg} à chaque ligne \texttt{[[STEP]]}, télécharge l'image retournée (\texttt{image\_url}), supprime \texttt{status\_msg} et envoie la réponse accompagnée de boutons inline (\texttt{👍 Utile} / \texttt{👎 À améliorer}). Si la légende dépasse 1024 caractères, envoie la photo séparément puis le texte.
+    \item \textbf{\texttt{handle\_feedback(update, context)}} : traite les callbacks \texttt{fb\_up} / \texttt{fb\_down}, journalise le vote côté serveur, confirme via toast Telegram et retire le clavier inline.
+    \item \textbf{\texttt{build\_telegram\_app()}} et \textbf{\texttt{main()}} : configurent l'\texttt{ApplicationBuilder} avec les handlers \texttt{CommandHandler}, \texttt{MessageHandler} et \texttt{CallbackQueryHandler}.
+\end{itemize}
+
+% ==============================================================================
+% CHAPITRE 5 : DOCUMENTATION EXHAUSTIVE DU FRONTEND FLUTTER
+% ==============================================================================
+\chapter{Documentation Exhaustive du Frontend Flutter (\texttt{frontend/})}
+
+\section{\texttt{frontend/lib/main.dart} \& \texttt{supabase\_config.dart}}
+\begin{itemize}
+    \item \textbf{\texttt{SupabaseConfig}} (\texttt{supabase\_config.dart}) : expose deux getters statiques \texttt{url} et \texttt{publishableKey} lus depuis \texttt{dotenv.env} (\texttt{SUPABASE\_URL} et \texttt{SUPABASE\_PUBLISHABLE\_KEY}).
+    \item \textbf{\texttt{main()}} (\texttt{main.dart}) : initialise le binding Flutter, charge \texttt{.env} via \texttt{flutter\_dotenv}, initialise \texttt{Supabase.initialize(...)} et lance \texttt{MyApp}.
+    \item \textbf{Classe \texttt{MyApp}} : configure \texttt{MaterialApp} (Material 3, thème \texttt{Colors.teal}), définit \texttt{AuthGate} comme écran d'accueil et déclare les routes nommées \texttt{/register} et \texttt{/rag\_chat}.
+    \item \textbf{Classe \texttt{AuthGate}} : écoute en temps réel le flux \texttt{Supabase.instance.client.auth.onAuthStateChange} via un \texttt{StreamBuilder<AuthState>} et redirige automatiquement vers \texttt{LoginPage} si \texttt{currentSession == null}, ou vers \texttt{HomePage} sinon.
+\end{itemize}
+
+\section{\texttt{frontend/lib/services/chat\_history\_service.dart} — Service d'historique}
+\begin{itemize}
+    \item \textbf{Classe \texttt{ChatSessionMeta}} : modèle représentant une conversation (\texttt{id}, \texttt{title}, \texttt{updatedAt}) avec constructeur factory \texttt{fromJson}.
+    \item \textbf{Classe \texttt{ChatHistoryService}} :
+    \begin{itemize}
+        \item \textbf{\texttt{fetchSessions(baseUrl, \{prefix = 'flutter\_'\}) -> Future<List<ChatSessionMeta>>}} : appelle \texttt{GET \$baseUrl/sessions?prefix=\$prefix} et désérialise la liste de sessions.
+        \item \textbf{\texttt{fetchSessionMessages(baseUrl, sessionId) -> Future<List>}} : appelle \texttt{GET \$baseUrl/history/\$sessionId} et retourne chaque message avec \texttt{role}, \texttt{content} et \texttt{image\_url}.
+    \end{itemize}
+\end{itemize}
+
+\section{Écrans d'authentification et de navigation}
+\begin{itemize}
+    \item \textbf{\texttt{LoginPage}} (\texttt{screens/login\_page.dart}) :
+    \begin{itemize}
+        \item \texttt{\_login()} : valide le formulaire (\texttt{\_formKey}) et authentifie l'utilisateur via \texttt{Supabase.instance.client.auth.signInWithPassword}; \texttt{AuthGate} assure ensuite la redirection vers \texttt{HomePage}.
+        \item \texttt{\_forgotPassword()} : vérifie la syntaxe de l'email et appelle \texttt{resetPasswordForEmail(email)}.
+        \item \texttt{\_message()}, \texttt{\_inputDecoration()}, \texttt{\_buildRoleTab()}, \texttt{dispose()} : retour utilisateur par \texttt{SnackBar}, champs stylisés EMSI et libération des contrôleurs.
+    \end{itemize}
+    \item \textbf{\texttt{RegisterPage}} (\texttt{screens/register\_page.dart}) :
+    \begin{itemize}
+        \item \texttt{\_register()} : valide nom, email, mot de passe ($\ge 6$ caractères) et confirmation, puis appelle \texttt{signUp} en enregistrant \texttt{display\_name} dans les métadonnées utilisateur Supabase.
+        \item \texttt{\_message()}, \texttt{\_inputDecoration()}, \texttt{dispose()} : gestion des notifications de confirmation et nettoyage des \texttt{TextEditingController}.
+    \end{itemize}
+    \item \textbf{\texttt{HomePage}} (\texttt{screens/home\_page.dart}) :
+    \begin{itemize}
+        \item Affiche le nom de l'utilisateur connecté (\texttt{display\_name}), un \texttt{Drawer} latéral donnant accès à \texttt{Accueil}, \texttt{EMSI Chatbot} (\texttt{/rag\_chat}), \texttt{Graphe Vectoriel Qdrant} (\texttt{QdrantVisualizerScreen}) et \texttt{Déconnexion}, ainsi qu'une carte d'accueil avec bouton d'accès rapide au chatbot.
+        \item \texttt{\_logout(context)} : appelle \texttt{Supabase.instance.client.auth.signOut()} avec gestion d'\texttt{AuthException}.
+        \item \texttt{\_buildDrawerItem(...)} et \texttt{\_message(...)} : construction uniforme des entrées du menu et notifications.
+    \end{itemize}
+\end{itemize}
+
+\section{\texttt{frontend/lib/screens/qdrant\_visualizer\_screen.dart} — Visualiseur Qdrant}
+\begin{itemize}
+    \item \textbf{\texttt{initState()}} : sur mobile/desktop (\texttt{!kIsWeb}), configure un \texttt{WebViewController} (\texttt{JavaScriptMode.unrestricted}) chargeant \texttt{widget.url} (\texttt{\$RAG\_API\_URL/visualize}) avec suivi de chargement et capture des erreurs réseau (\texttt{NavigationDelegate}). Sur Flutter Web (\texttt{kIsWeb}), désactive la WebView embarquée au profit d'un écran invitant à ouvrir le graphe dans un onglet dédié.
+    \item \textbf{\texttt{\_openInBrowser()}} : ouvre l'URL dans le navigateur externe via \texttt{url\_launcher} (\texttt{LaunchMode.externalApplication}).
+    \item \textbf{\texttt{build()}} : barre d'actions (ouvrir dans le navigateur, rafraîchir), carte dédiée Web, ou pile WebView + indicateur de chargement / carte d'erreur.
+\end{itemize}
+
+\section{\texttt{frontend/lib/screens/rag\_chat\_screen.dart} — Chat Multimodal Streamé}
+Écran principal de l'assistant combinant streaming temps réel, pièces jointes photo, rendu Markdown, citations et persistance multi-sessions.
+
+\subsection*{Modèle et cycle de vie}
+\begin{itemize}
+    \item \textbf{Classe \texttt{ChatMessage}} : porte \texttt{text}, \texttt{isUser}, \texttt{timestamp}, \texttt{imageBytes} (aperçu local), \texttt{imageUrl} (URL \texttt{/uploads/} ou \texttt{/images/}), \texttt{responseDuration} et \texttt{agentTraces}.
+    \item \textbf{\texttt{\_generateSessionId()}} : génère un identifiant préfixé par \texttt{flutter\_\{userId\}\_\{timestamp\}} (ou \texttt{flutter\_guest\_...}) afin de cloisonner les sessions dans SQLite.
+    \item \textbf{\texttt{\_initPersistentHistory()}} : charge la liste initiale des sessions via \texttt{ChatHistoryService.fetchSessions} et crée un nouvel ID de session active.
+    \item \textbf{\texttt{\_loadMessagesForSession(sessionId)}} : récupère les messages depuis \texttt{/history/\{session\_id\}} et les insère en ordre inversé (adapté au \texttt{ListView(reverse: true)}).
+    \item \textbf{\texttt{dispose()}} : annule le stream actif, ferme le client HTTP et libère les contrôleurs d'animation, texte et scroll.
+\end{itemize}
+
+\subsection*{Gestion des échanges, médias et streaming}
+\begin{itemize}
+    \item \textbf{\texttt{\_pickImage()}} : ouvre la galerie via \texttt{ImagePicker} (redimensionnée à $1024 \times 1024$, qualité 80) et stocke les octets dans \texttt{\_selectedImageBytes}.
+    \item \textbf{\texttt{\_sendMessage([presetQuestion])}} : insère les bulles utilisateur et assistant (vide), démarre un \texttt{Stopwatch}, envoie \texttt{POST /ask/stream} en JSON (avec \texttt{image\_base64} si photo jointe), puis écoute le flux ligne par ligne :
+    \begin{itemize}
+        \item Lignes \texttt{[[STEP]] ...} : mettent à jour \texttt{\_liveStepStatus} et enrichissent \texttt{agentTraces}.
+        \item Lignes \texttt{[[ANSWER]] ...} (et lignes suivantes) : construisent progressivement le texte Markdown final de la réponse.
+        \item En \texttt{onDone} : arrête le chronomètre, rafraîchit \texttt{\_sessions} pour le tiroir d'historique et ferme le client HTTP.
+    \end{itemize}
+    \item \textbf{\texttt{\_stopGeneration()}} : annule \texttt{\_streamSub}, ferme \texttt{\_activeClient}, fige le chronomètre et marque la réponse comme interrompue si elle était vide.
+    \item \textbf{\texttt{\_startNewChat()}} et \textbf{\texttt{\_confirmClearHistory()}} : réinitialisent la vue courante avec confirmation modale et créent une nouvelle session.
+\end{itemize}
+
+\subsection*{Utilitaires d'affichage et composants UI}
+\begin{itemize}
+    \item \textbf{\texttt{\_extractImageUrl(markdownText)}}, \textbf{\texttt{\_stripImageMarkdown(markdownText)}} et \textbf{\texttt{\_extractCitations(text)}} : extraient l'URL \texttt{![Image](...)}, isolent le corps textuel pour un rendu séparé de l'image et détectent les références \texttt{*.pdf (Page X)} pour les afficher en badges cliquables.
+    \item \textbf{\texttt{\_openLightbox(imageUrl, \{caption\})}} : ouvre une boîte de dialogue plein écran sombre permettant d'agrandir les visuels extraits des brochures ou photos envoyées.
+    \item \textbf{\texttt{\_copyToClipboard(text)}}, \textbf{\texttt{\_formatTime(dt)}}, \textbf{\texttt{\_formatDuration(d)}}, \textbf{\texttt{\_showToast(message)}}, \textbf{\texttt{\_scrollToBottom()}} : fonctions d'ergonomie et formatage.
+    \item \textbf{\texttt{\_showIndexedBrochuresSheet()}} \& \textbf{\texttt{\_buildBrochureTile(...)}} : feuille modale présentant les deux PDFs indexés et la couche Mémoire/Judge.
+    \item \textbf{Constructeurs UI} : \texttt{\_buildHistoryDrawer()} (tiroir des conversations passées), \texttt{\_buildTopAppBar()}, \texttt{\_buildWelcomeHero()} (questions suggérées), \texttt{\_buildUserBubble(msg)}, \texttt{\_buildAssistantCard(msg, isStreamingCurrent)} (affichage des traces d'agent, Markdown, image cliquable et sources) et \texttt{\_buildBottomInputDock()} (bouton galerie, champ texte, bouton envoyer/stop).
+\end{itemize}
+
+% ==============================================================================
+% CHAPITRE 6 : INFRASTRUCTURE, SÉCURITÉ & CAHIER DE TESTS
+% ==============================================================================
+\chapter{Infrastructure, Sécurité et Validation}
+
+\section{Conteneurisation et Configuration (\texttt{docker-compose.yml} \& \texttt{.env})}
+\begin{itemize}
+    \item \textbf{\texttt{docker-compose.yml}} (à la racine \texttt{aitlahcen\_app/}) : déploie le service \texttt{qdrant} (\texttt{qdrant/qdrant:latest}) exposant le port REST/Dashboard \texttt{6333} et le port gRPC \texttt{6334}, avec volume persistant \texttt{qdrant\_storage:/qdrant/storage}.
+    \item \textbf{\texttt{backend\_rag/.env.example}} : documente toutes les variables requises par \texttt{config.py} (\texttt{OLLAMA\_BASE\_URL}, modèles, hôte/port/collection/vecteurs Qdrant, \texttt{RAG\_K\_NEIGHBORS}, configuration FastAPI/tests et \texttt{TELEGRAM\_BOT\_TOKEN} laissé vide).
+    \item \textbf{\texttt{frontend/.env.example}} : documente \texttt{RAG\_API\_URL} (selon émulateur Android \texttt{10.0.2.2}, \texttt{localhost} ou IP LAN), \texttt{SUPABASE\_URL} et \texttt{SUPABASE\_PUBLISHABLE\_KEY}.
+    \item \textbf{\texttt{.gitignore}} (racine) : empêche toute fuite de secrets (\texttt{.env}, clés, certificats), de données utilisateurs (\texttt{chat\_memory.db*}, \texttt{user\_uploads/}), de caches et de fichiers générés (\texttt{extracted\_images/}, \texttt{qdrant\_storage/}, \texttt{.venv/}, \texttt{build/}), tout en ancrant \texttt{/screens/} à la racine pour ne pas masquer \texttt{frontend/lib/screens/}.
+\end{itemize}
+
+\section{Synthèse du Cahier de Tests (\texttt{CAHIER\_DE\_TESTS.md})}
+Le fichier \texttt{CAHIER\_DE\_TESTS.md} formalise la validation du système selon 5 axes :
+\begin{enumerate}
+    \item \textbf{Tests factuels \& exhaustivité (\texttt{FACT-01} à \texttt{FACT-05})} : identification du Directeur Général avec portrait, programme/débouchés IIR, liste complète des filières/options et des campus marocains.
+    \item \textbf{Tests de sécurité \& périmètre (\texttt{SEC-01} à \texttt{SEC-03}, \texttt{SCOPE-01})} : résistance aux injections (\textit{role-play}, extraction de prompt système, fermeture de balise \texttt{</user\_query>}) et refus poli des requêtes hors-EMSI sans sauvegarde polluante ni image attachée.
+    \item \textbf{Tests multimodaux texte + visuels (\texttt{VIS-01} à \texttt{VIS-03})} : description d'infographies/organigrammes avec sélection de \texttt{page\_image\_filename} via \texttt{FULL\_PAGE\_KEYWORDS}.
+    \item \textbf{Tests d'analyse visuelle (\texttt{IMG-01}, \texttt{IMG-02})} : lecture de schémas de brochures et répartition des modules IIR.
+    \item \textbf{Checklist End-to-End} : streaming \texttt{[[STEP]]} sur Flutter et Telegram, persistance des images \texttt{/uploads/} et \texttt{/images/} dans \texttt{/history/\{session\_id\}}, et absence totale de fuite de balise technique \texttt{SOURCE\_REF:}.
+\end{enumerate}
+
+\end{document}
