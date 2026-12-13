@@ -1,204 +1,196 @@
-# EMSI Assistant — Multimodal Agentic RAG (Flutter + LangGraph + MCP + Qdrant)
+# EMSI Assistant — RAG Agentique Multimodal (Flutter + LangGraph + MCP + Qdrant)
 
-A full-stack **Multimodal Agentic RAG** assistant for **EMSI (École Marocaine des Sciences de l'Ingénieur)** combining a **Flutter** mobile/cross-platform client (with **Supabase Auth**), a **FastAPI + LangGraph** agentic backend, **Model Context Protocol (MCP)** tool servers, **Qdrant** dual-vector search (**BGE-M3** + **CLIP**), **Ollama** local LLM inference, and an integrated **Telegram Bot**.
+Assistant **RAG Agentique Multimodal** complet pour l'**EMSI (École Marocaine des Sciences de l'Ingénieur)**, associant une application mobile/multiplateforme **Flutter** (authentification **Supabase**), un backend **FastAPI + LangGraph**, des serveurs d'outils **Model Context Protocol (MCP)**, une base vectorielle **Qdrant** double-vecteur (**BGE-M3** + **CLIP**), une inférence LLM locale via **Ollama** et un **Bot Telegram** intégré.
 
 ---
 
 ## Architecture
 
 ```text
-┌───────────────────────────┐        ┌─────────────────────────────────────────┐
-│     Flutter Frontend      │        │              Telegram Bot               │
-│  - Supabase Auth          │        │  - Text & photo queries (polling)       │
-│  - Streaming Chat + Image │        │  - Inline feedback buttons              │
-│  - Qdrant Graph WebView   │        └────────────────────┬────────────────────┘
-└─────────────┬─────────────┘                             │
-              │ POST /ask (stream)                        │ POST /ask (JSON)
-              │ GET /visualize                            ▼
-              └─────────────────────────► ┌────────────────────────────────────┐
-                                          │         FastAPI Backend            │
-                                          │  - /ask, /visualize, /images       │
-                                          └─────────────────┬──────────────────┘
-                                                            │
-                                                            ▼
-                                          ┌────────────────────────────────────┐
-                                          │        LangGraph Workflow          │
-                                          │ 1. Guardrail & Query Rewrite       │
-                                          │ 2. Multimodal Planner (BGE + CLIP) │
-                                          │ 3. CRAG Retrieval Grader           │
-                                          │ 4. Grounded Generator (Ollama)     │
-                                          │ 5. LLM-as-a-Judge (max 1 retry)    │
-                                          │ 6. Finalize & Save Memory          │
-                                          └─────────┬─────────────────┬────────┘
-                                                    │ stdio MCP       │ stdio MCP
-                                                    ▼                 ▼
-                                          ┌──────────────────┐ ┌───────────────┐
-                                          │  MCP RAG Server  │ │  MCP Memory   │
-                                          │  (Qdrant + CLIP  │ │   Server      │
-                                          │   + BGE-M3)      │ │  (SQLite DB)  │
-                                          └──────────────────┘ └───────────────┘
+┌───────────────────────────────────┐     ┌────────────────────────────────────────┐
+│         Frontend Flutter          │     │              Bot Telegram              │
+│  - Auth Supabase                  │     │  - Questions texte & photo (polling)   │
+│  - Chat stream (/ask/stream)      │     │  - Boutons inline de feedback          │
+│  - Historique SQLite (/sessions)  │     └───────────────────┬────────────────────┘
+│  - Graphe Qdrant WebView          │                         │ POST /ask (JSON)
+└────────────────┬──────────────────┘                         ▼
+                 │ POST /ask/stream       ┌────────────────────────────────────────┐
+                 │ GET  /sessions         │            Backend FastAPI             │
+                 │ GET  /history/{id}     │  /ask, /ask/stream, /sessions,         │
+                 │ GET  /visualize        │  /history/{id}, /visualize,            │
+                 └──────────────────────► │  /images, /uploads                     │
+                                          └───────────────────┬────────────────────┘
+                                                              │
+                                                              ▼
+                                          ┌────────────────────────────────────────┐
+                                          │          Workflow LangGraph            │
+                                          │  1. Guardrail & Réécriture de requête  │
+                                          │  2. Planner Multimodal (BGE + CLIP)    │
+                                          │  3. CRAG Retrieval Grader              │
+                                          │  4. Générateur Ancré (Ollama)          │
+                                          │  5. LLM-as-a-Judge (max 1 retry)       │
+                                          │  6. Finalisation & Mémoire             │
+                                          └──────────┬─────────────────┬───────────┘
+                                                     │ stdio MCP       │ stdio MCP
+                                                     ▼                 ▼
+                                          ┌──────────────────┐ ┌───────────────────┐
+                                          │  MCP RAG Server  │ │ MCP Memory Server │
+                                          │  (Qdrant + CLIP  │ │   (SQLite DB)     │
+                                          │   + BGE-M3)      │ │                   │
+                                          └──────────────────┘ └───────────────────┘
 ```
 
 ---
 
-## Features
+## Fonctionnalités principales
 
 ### Backend (`backend_rag/`)
-- **LangGraph Agentic Pipeline (`src/agent/`)**:
-  - **Input Guardrails & Query Rewriting**: Detects prompt-injection patterns and oversized inputs, loads conversation history via MCP, and rewrites follow-up questions into standalone French queries.
-  - **Multimodal Planner**: Extracts sub-queries and visual intent via LLM; runs semantic text search (`bge-m3`) and visual search (`clip-ViT-B-32` image-to-image / `clip-ViT-B-32-multilingual-v1` text-to-image).
-  - **CRAG Retrieval Grader**: Filters retrieved chunks by similarity score (`>= 0.25`) and triggers a fallback query if relevance is too low.
-  - **Grounded Generator & LLM-as-a-Judge**: Generates French answers strictly from retrieved brochure context with mandatory `SOURCE_REF: <file>.pdf | <page>` citations, audited by a Judge node (up to 1 regeneration retry before safe fallback).
-- **MCP Servers over `stdio` (`src/mcp_servers/`)**:
-  - `rag_server.py` (`emsi-rag-tools`): `search_text_docs`, `search_visual_match`, `get_full_page`.
-  - `memory_server.py` (`emsi-session-memory`): `get_chat_history`, `save_interaction` persisted in `data/chat_memory.db`.
-- **Multimodal PDF Ingestion (`src/ingestion.py`)**:
-  - Extracts page text, full-page renders, and deduplicated embedded photos from `data/Brochure-EMSI.pdf` (`general`) and `data/Option-IIR.pdf` (`iir`) using **PyMuPDF**, indexing dual named vectors (`text`, `image`) into **Qdrant**.
-- **Interactive Qdrant Graph (`/visualize`)**:
-  - Serves an interactive **Vis-Network** cosine-similarity graph inspecting Qdrant payloads and extracted page images.
-- **Telegram Bot (`src/telegram_bot.py`)**:
-  - Runs inside FastAPI's lifespan (or standalone) when `TELEGRAM_BOT_TOKEN` is set, supporting text questions, brochure photo identification, and inline feedback buttons.
+- **Pipeline Agentique LangGraph (`src/agent/`)** :
+  - **Guardrails & Réécriture** : détection des injections de prompt, contrôle du périmètre hors-sujet, chargement de l'historique via MCP et reformulation contextuelle en français.
+  - **Planner Multimodal** : extraction des sous-requêtes et de l'intention visuelle ; recherche textuelle sémantique (`bge-m3`) et visuelle (`clip-ViT-B-32` image→image / `clip-ViT-B-32-multilingual-v1` texte→image).
+  - **CRAG Retrieval Grader** : filtrage des extraits par score de pertinence et requête de repli si le contexte est insuffisant.
+  - **Générateur Ancré & LLM-as-a-Judge** : réponses en français basées strictement sur les brochures indexées avec traçabilité `SOURCE_REF`, vérifiées par un nœud Judge (jusqu'à 1 régénération avant repli sécurisé).
+- **Serveurs MCP en `stdio` (`src/mcp_servers/`)** :
+  - `rag_server.py` (`emsi-rag-tools`) : `search_text_docs`, `search_visual_match`, `get_full_page`.
+  - `memory_server.py` (`emsi-session-memory`) : `get_chat_history`, `save_interaction` dans `data/chat_memory.db`.
+- **Ingestion PDF Multimodale (`src/ingestion.py`)** :
+  - Extraction du texte, rendu des pages complètes et extraction des photos depuis `data/Brochure-EMSI.pdf` (`general`) et `data/Option-IIR.pdf` (`iir`) avec **PyMuPDF**, puis indexation double-vecteur (`text`, `image`) dans **Qdrant**.
+- **Supervision Qdrant (`/visualize`)** :
+  - Graphe interactif **Vis-Network** basé sur la similarité cosinus pour inspecter les payloads Qdrant et les visuels extraits.
+- **Bot Telegram (`src/telegram_bot.py`)** :
+  - Démarré automatiquement dans le `lifespan` FastAPI si `TELEGRAM_BOT_TOKEN` est renseigné, avec support texte, photo et boutons de feedback inline.
 
 ### Frontend (`frontend/`)
-- **Supabase Authentication**: Email/password sign-up, login, session persistence (`AuthGate`), and logout (`login_page.dart`, `register_page.dart`, `home_page.dart`).
-- **Multimodal RAG Chat (`rag_chat_screen.dart`)**:
-  - Real-time streamed responses from `/ask` with Markdown rendering, inline extracted images, response timer, agent trace headers (`X-RAG-Mode`, `X-RAG-Retrieved`), copy-to-clipboard, and image attachment via `image_picker`.
-- **Embedded Vector Graph (`qdrant_visualizer_screen.dart`)**:
-  - In-app `webview_flutter` viewer for `/visualize` (with external browser launch support on web).
+- **Authentification Supabase** : inscription, connexion, persistance de session (`AuthGate`) et déconnexion (`login_page.dart`, `register_page.dart`, `home_page.dart`).
+- **Chat RAG Multimodal (`rag_chat_screen.dart`)** :
+  - Streaming temps réel via `/ask/stream` avec étapes `[[STEP]]`, rendu Markdown, affichage des visuels extraits et pièces jointes photo (`image_picker`).
+  - Persistance multi-sessions via `ChatHistoryService` (`/sessions`, `/history/{session_id}`) et tiroir d'historique.
+- **Visualiseur vectoriel intégré (`qdrant_visualizer_screen.dart`)** :
+  - Vue WebView embarquée sur `/visualize` (avec ouverture navigateur externe sur le Web).
 
 ---
 
-## Project Structure
+## Structure du projet
 
 ```text
 aitlahcen_app/
 ├── backend_rag/
-│   ├── data/
-│   │   ├── Brochure-EMSI.pdf
-│   │   └── Option-IIR.pdf
+│   ├── data/                              # Non versionné (PDFs, SQLite, uploads, images extraites)
 │   ├── src/
 │   │   ├── agent/
-│   │   │   ├── graph.py          # LangGraph workflow & MCP client wiring
-│   │   │   ├── guardrails.py     # Prompt-injection checks & output sanitization
-│   │   │   ├── nodes.py          # Guardrail, planner, grader, generator, judge, finalize
-│   │   │   └── state.py          # AgentState TypedDict
+│   │   │   ├── graph.py                   # Orchestration LangGraph & client MCP
+│   │   │   ├── guardrails.py              # Sécurité entrée/sortie & détection d'injections
+│   │   │   ├── nodes.py                   # Guardrail, Planner, Grader, Generator, Judge, Finalize
+│   │   │   └── state.py                   # TypedDict AgentState
 │   │   ├── mcp_servers/
-│   │   │   ├── rag_server.py     # Qdrant BGE-M3 + CLIP MCP tools
-│   │   │   └── memory_server.py  # SQLite session memory MCP tools
-│   │   ├── config.py             # Pydantic settings loaded from .env
-│   │   ├── ingestion.py          # PyMuPDF -> Qdrant dual-vector indexing
-│   │   ├── main.py               # FastAPI app (/ask, /visualize, /images, Telegram lifespan)
-│   │   └── telegram_bot.py       # Telegram polling bot
-│   ├── docker-compose.yml        # Qdrant vector database service
-│   └── pyproject.toml            # Python >= 3.13 dependencies (uv)
-└── frontend/
-    ├── lib/
-    │   ├── screens/
-    │   │   ├── home_page.dart
-    │   │   ├── login_page.dart
-    │   │   ├── register_page.dart
-    │   │   ├── rag_chat_screen.dart
-    │   │   └── qdrant_visualizer_screen.dart
-    │   ├── main.dart
-    │   └── supabase_config.dart
-    ├── .env.example
-    └── pubspec.yaml
+│   │   │   ├── rag_server.py              # Serveur MCP Qdrant (BGE-M3 + CLIP)
+│   │   │   └── memory_server.py           # Serveur MCP mémoire SQLite
+│   │   ├── config.py                      # Configuration Pydantic (.env)
+│   │   ├── ingestion.py                   # Indexation PyMuPDF -> Qdrant
+│   │   ├── main.py                        # API FastAPI + lifespan Bot Telegram
+│   │   └── telegram_bot.py                # Bot Telegram en polling
+│   ├── .env.example                       # Modèle des variables d'environnement backend
+│   ├── pyproject.toml                     # Dépendances Python >= 3.13 (uv)
+│   └── README.md                          # Documentation détaillée du backend
+├── frontend/
+│   ├── lib/
+│   │   ├── screens/
+│   │   │   ├── home_page.dart
+│   │   │   ├── login_page.dart
+│   │   │   ├── register_page.dart
+│   │   │   ├── rag_chat_screen.dart
+│   │   │   └── qdrant_visualizer_screen.dart
+│   │   ├── services/
+│   │   │   └── chat_history_service.dart  # Client HTTP /sessions & /history/{id}
+│   │   ├── main.dart
+│   │   └── supabase_config.dart
+│   ├── .env.example                       # Modèle des variables d'environnement frontend
+│   ├── pubspec.yaml                       # Dépendances Flutter
+│   └── README.md                          # Documentation détaillée du frontend
+├── CAHIER_DE_TESTS.md                     # Scénarios de validation (factuel, sécurité, multimodal, E2E)
+├── docker-compose.yml                     # Service Qdrant (ports 6333 & 6334)
+└── .gitignore
 ```
 
 ---
 
-## Prerequisites
+## Prérequis
 
-- **Docker & Docker Compose** (for Qdrant)
-- **Ollama** running locally with the required models:
+- **Docker & Docker Compose** (pour Qdrant)
+- **Ollama** installé localement avec les modèles requis :
   ```bash
   ollama pull bge-m3
   ollama pull qwen3.5:4b
   ```
-- **Python 3.13+** (recommended: [`uv`](https://docs.astral.sh/uv/))
+- **Python 3.13+** (recommandé : [`uv`](https://docs.astral.sh/uv/))
 - **Flutter SDK** (`>= 3.3.0 < 4.0.0`)
-- A **Supabase** project (URL + Publishable/Anon Key)
-- *(Optional)* A **Telegram Bot Token** from `@BotFather`
+- Un projet **Supabase** (URL + Publishable/Anon Key)
+- *(Optionnel)* Un **Token Bot Telegram** via `@BotFather`
 
 ---
 
-## Setup & Running
+## Installation et lancement
 
-### 1. Start Qdrant Vector Database
+### 1. Démarrer la base vectorielle Qdrant
+
+Depuis la racine `aitlahcen_app/` :
 
 ```bash
-cd backend_rag
 docker compose up -d
 ```
-Qdrant dashboard will be available at `http://localhost:6333/dashboard`.
 
-### 2. Configure & Run the Backend
+Le tableau de bord Qdrant est accessible sur `http://localhost:6333/dashboard`.
 
-Create `backend_rag/.env` with all required settings from `src/config.py`:
+### 2. Configurer et lancer le Backend (`backend_rag/`)
 
-```env
-# Ollama & Models
-OLLAMA_BASE_URL=http://localhost:11434
-EMBEDDING_MODEL=bge-m3
-LLM_MODEL=qwen3.5:4b
-CLIP_IMAGE_MODEL=clip-ViT-B-32
-CLIP_TEXT_MODEL=clip-ViT-B-32-multilingual-v1
-
-# Qdrant
-QDRANT_HOST=localhost
-QDRANT_PORT=6333
-QDRANT_COLLECTION_NAME=emsi_multimodal_rag
-QDRANT_TEXT_VECTOR=text
-QDRANT_IMAGE_VECTOR=image
-RAG_K_NEIGHBORS=8
-
-# FastAPI & Telegram
-API_HOST=0.0.0.0
-API_PORT=8000
-RAG_API_URL=http://127.0.0.1:8000/ask
-TELEGRAM_BOT_TOKEN=
-```
-
-Install dependencies, run PDF ingestion, and launch FastAPI:
+Copiez `backend_rag/.env.example` vers `backend_rag/.env` puis complétez vos valeurs (notamment `TELEGRAM_BOT_TOKEN` si vous activez le bot) :
 
 ```bash
 cd backend_rag
+cp .env.example .env
 uv sync
+```
 
-# Index PDFs and extract images into Qdrant (run from backend_rag/)
+Placez `Brochure-EMSI.pdf` et `Option-IIR.pdf` dans `backend_rag/data/`, lancez l'ingestion puis démarrez FastAPI :
+
+```bash
+# Indexation des PDFs et extraction des visuels dans Qdrant (depuis backend_rag/)
 uv run python src/ingestion.py
 
-# Start FastAPI server (and Telegram bot if TELEGRAM_BOT_TOKEN is set)
+# Démarrage du serveur FastAPI (et du Bot Telegram si TELEGRAM_BOT_TOKEN est défini)
 cd src
 uv run uvicorn main:app --host 0.0.0.0 --port 8000
 ```
 
-### 3. Configure & Run the Flutter App
+### 3. Configurer et lancer le Frontend (`frontend/`)
 
-Create `frontend/.env` from `frontend/.env.example`:
-
-```env
-# Use 10.0.2.2 for Android Emulator, or your machine's LAN IP for a physical device
-RAG_API_URL=http://10.0.2.2:8000
-
-SUPABASE_URL=https://your-project.supabase.co
-SUPABASE_PUBLISHABLE_KEY=your_supabase_publishable_key
-```
-
-Install packages and run Flutter:
+Copiez `frontend/.env.example` vers `frontend/.env` et renseignez votre URL backend et vos clés Supabase :
 
 ```bash
 cd frontend
+cp .env.example .env
 flutter pub get
 flutter run
 ```
 
 ---
 
-## API Endpoints
+## Endpoints API principaux
 
-| Method | Endpoint | Description |
+| Méthode | Endpoint | Description |
 | :--- | :--- | :--- |
-| `POST` | `/ask` | Runs the LangGraph + MCP pipeline (`question`, `image_base64`, `session_id`, `channel`). Streams plain text for `flutter` or returns structured JSON for `telegram`. |
-| `GET` | `/visualize` | Returns an interactive Vis-Network HTML graph of the Qdrant collection. |
-| `GET` | `/images/<filename>` | Serves extracted PDF page renders and photos from `backend_rag/data/extracted_images/`. |
+| `POST` | `/ask` | Exécute le pipeline LangGraph + MCP (`question`, `image_base64`, `session_id`, `channel`). Retourne un flux texte pour `flutter` ou du JSON structuré pour `telegram`. |
+| `POST` | `/ask/stream` | Diffuse les étapes d'exécution en temps réel (`[[STEP]] ...`) puis la réponse finale vers l'application Flutter. |
+| `GET` | `/sessions` | Liste les sessions de chat enregistrées dans SQLite (`prefix` optionnel). |
+| `GET` | `/history/{session_id}` | Retourne les messages d'une session avec les URLs des images utilisateur (`/uploads/...`) et assistant (`/images/...`). |
+| `GET` | `/visualize` | Génère le graphe HTML interactif Vis-Network de la collection Qdrant. |
+| `GET` | `/images/<fichier>` | Sert les rendus de pages et photos extraites depuis `backend_rag/data/extracted_images/`. |
+| `GET` | `/uploads/<fichier>` | Sert les images envoyées par les utilisateurs depuis `backend_rag/data/user_uploads/`. |
+
+---
+
+## Documentation complémentaire
+
+- [Documentation Backend (`backend_rag/README.md`)](./backend_rag/README.md)
+- [Documentation Frontend (`frontend/README.md`)](./frontend/README.md)
+- [Cahier de Tests (`CAHIER_DE_TESTS.md`)](./CAHIER_DE_TESTS.md)

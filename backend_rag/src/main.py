@@ -3,27 +3,29 @@ import base64
 import json
 import os
 import re
+import sqlite3
 import tempfile
 import time
+from contextlib import asynccontextmanager
 from io import BytesIO
 from pathlib import Path
 from typing import Optional
 from urllib.parse import quote
 
 import numpy as np
-from PIL import Image
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from PIL import Image
 from pydantic import BaseModel
 from qdrant_client import QdrantClient
 
+from agent.graph import _get_mcp_tools, run_agentic_rag, stream_agentic_rag
+from agent.nodes import _unwrap_mcp_list
 from config import settings
-from agent.graph import run_agentic_rag
-
-from contextlib import asynccontextmanager
 from telegram_bot import build_telegram_app
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -39,6 +41,7 @@ async def lifespan(app: FastAPI):
         await tg_app.stop()
         await tg_app.shutdown()
 
+
 app = FastAPI(
     title="EMSI Agentic Multimodal RAG API (LangGraph + MCP + Judge)",
     lifespan=lifespan,
@@ -51,9 +54,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-extracted_images_dir = os.path.join("data", "extracted_images")
-os.makedirs(extracted_images_dir, exist_ok=True)
-app.mount("/images", StaticFiles(directory=extracted_images_dir), name="images")
+settings.extracted_images_dir.mkdir(parents=True, exist_ok=True)
+app.mount("/images", StaticFiles(directory=str(settings.extracted_images_dir)), name="images")
+
+settings.user_uploads_dir.mkdir(parents=True, exist_ok=True)
+app.mount("/uploads", StaticFiles(directory=str(settings.user_uploads_dir)), name="uploads")
 
 qdrant_client = QdrantClient(host=settings.qdrant_host, port=settings.qdrant_port)
 
@@ -67,28 +72,277 @@ class Query(BaseModel):
     channel: str = "flutter"
 
 
-def _save_temp_image(image_base64: str) -> Optional[str]:
-    """Décode une image Base64 entrante et l'enregistre temporairement sur disque pour CLIP."""
+def _resolve_memory_db_path() -> str:
+    cfg_path = getattr(settings, "sqlite_db_path", "data/chat_memory.db")
+    if os.path.isabs(cfg_path):
+        return cfg_path
+    root_candidate = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", cfg_path))
+    if os.path.exists(root_candidate):
+        return root_candidate
+    if os.path.exists(cfg_path):
+        return os.path.abspath(cfg_path)
+    return root_candidate
+
+
+def _init_upload_history_table(db_path: str) -> None:
+    os.makedirs(os.path.dirname(db_path) or ".", exist_ok=True)
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS user_upload_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id TEXT NOT NULL,
+                filename TEXT DEFAULT '',
+                response_image TEXT DEFAULT '',
+                created_at REAL NOT NULL
+            )
+            """
+        )
+        # Migration douce si la table existait sans la colonne response_image
+        cur = conn.cursor()
+        cur.execute("PRAGMA table_info(user_upload_history);")
+        existing_cols = {r[1] for r in cur.fetchall()}
+        if "response_image" not in existing_cols:
+            conn.execute("ALTER TABLE user_upload_history ADD COLUMN response_image TEXT DEFAULT ''")
+
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_upload_session ON user_upload_history(session_id, id)"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _record_turn_media(
+    session_id: str,
+    user_filename: str = "",
+    response_image: str = "",
+) -> None:
+    """Enregistre les médias exacts (upload utilisateur + image de réponse) pour chaque tour."""
+    if not session_id:
+        return
+    db_path = _resolve_memory_db_path()
+    _init_upload_history_table(db_path)
+
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(
+            """
+            INSERT INTO user_upload_history (session_id, filename, response_image, created_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            (session_id, user_filename or "", response_image or "", time.time()),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _persist_user_upload(session_id: str, pil_img: Image.Image) -> Optional[str]:
+    """Sauvegarde une copie compressée de l'image envoyée par l'utilisateur."""
+    safe_session = re.sub(r"[^A-Za-z0-9_-]", "_", session_id)[:60]
+    filename = f"{safe_session}_{int(time.time() * 1000)}.jpg"
+    out_path = os.path.join(user_uploads_dir, filename)
+
+    try:
+        img_copy = pil_img.convert("RGB")
+        img_copy.thumbnail((1024, 1024))
+        img_copy.save(out_path, format="JPEG", quality=85)
+        return filename
+    except Exception as exc:
+        print(f"[Erreur Sauvegarde Upload Utilisateur] {exc}")
+        return None
+
+
+def _save_temp_image(
+    image_base64: str,
+    session_id: Optional[str] = None,
+) -> tuple[Optional[str], Optional[str]]:
+    """Décode une image Base64 pour CLIP et la persiste sur disque pour l'historique."""
     try:
         raw_b64 = image_base64.split(",")[-1]
         img_bytes = base64.b64decode(raw_b64)
         pil_img = Image.open(BytesIO(img_bytes)).convert("RGB")
+
         tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".jpg")
         pil_img.save(tmp.name, format="JPEG", quality=90)
         tmp.close()
-        return tmp.name
+
+        uploaded_name = _persist_user_upload(session_id, pil_img) if session_id else None
+        return tmp.name, uploaded_name
     except Exception as exc:
         print(f"[Erreur Image Utilisateur] {exc}")
-        return None
+        return None, None
+
+
+def _get_session_turn_media(session_id: str) -> list[tuple[str, str]]:
+    """Retourne chronologiquement [(user_filename, response_image), ...] pour une session."""
+    db_path = _resolve_memory_db_path()
+    if not os.path.exists(db_path):
+        return []
+    conn = sqlite3.connect(db_path)
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='user_upload_history'"
+        )
+        if not cur.fetchone():
+            return []
+        cur.execute("PRAGMA table_info(user_upload_history);")
+        cols = {r[1] for r in cur.fetchall()}
+        if "response_image" in cols:
+            cur.execute(
+                "SELECT filename, response_image FROM user_upload_history WHERE session_id = ? ORDER BY id ASC",
+                (session_id,),
+            )
+            return [(r[0] or "", r[1] or "") for r in cur.fetchall()]
+        cur.execute(
+            "SELECT filename FROM user_upload_history WHERE session_id = ? ORDER BY id ASC",
+            (session_id,),
+        )
+        return [(r[0] or "", "") for r in cur.fetchall()]
+    finally:
+        conn.close()
 
 
 def _clean_answer_for_flutter(raw_answer: str) -> str:
     """Retire la balise technique SOURCE_REF tout en conservant une citation lisible."""
-    match = re.search(r"SOURCE_REF:\s*(.+?)\s*\|\s*(\d+)", raw_answer)
-    cleaned = re.sub(r"\n?SOURCE_REF:.*", "", raw_answer).strip()
-    if match:
-        cleaned += f"\n\n*Source : {match.group(1)} (Page {match.group(2)})*"
+    if "SOURCE_REF:" not in raw_answer:
+        return raw_answer.strip()
+    body, ref_tail = raw_answer.split("SOURCE_REF:", 1)
+    cleaned = body.strip()
+    ref_line = ref_tail.strip().splitlines()[0]
+    if "|" in ref_line:
+        src_part, page_part = ref_line.split("|", 1)
+        digits = "".join(c for c in page_part if c.isdigit())
+        if digits:
+            cleaned += f"\n\n*Source : {src_part.strip()} (Page {digits})*"
     return cleaned
+
+
+def _find_page_image_filename(source_pdf: str, page_num: int) -> Optional[str]:
+    """Secours uniquement pour anciens messages sans response_image enregistrée."""
+    stem = Path(source_pdf).stem
+    prefix = f"{stem}_p{page_num}_"
+    try:
+        for fname in sorted(os.listdir(extracted_images_dir)):
+            if fname.startswith(prefix) and fname.lower().endswith((".jpg", ".jpeg", ".png", ".webp")):
+                return fname
+    except OSError:
+        pass
+    return None
+
+
+@app.get("/sessions")
+async def list_chat_sessions(prefix: str = "flutter_"):
+    """Liste les sessions enregistrées dans chat_memory.db (table messages)."""
+    db_path = _resolve_memory_db_path()
+    if not os.path.exists(db_path):
+        return {"sessions": []}
+    conn = sqlite3.connect(db_path)
+    cur = conn.cursor()
+    cur.execute("PRAGMA table_info(messages);")
+    cols = {r[1] for r in cur.fetchall()}
+    if not cols:
+        conn.close()
+        return {"sessions": []}
+    time_col = next((c for c in ("created_at", "timestamp", "updated_at", "id") if c in cols), "rowid")
+
+    cur.execute(
+        f"""
+        SELECT session_id, MIN(content), MAX({time_col})
+        FROM messages
+        WHERE session_id LIKE ? AND role = 'user'
+        GROUP BY session_id
+        ORDER BY MAX({time_col}) DESC
+        LIMIT 30
+        """,
+        (f"{prefix}%",),
+    )
+    rows = cur.fetchall()
+    conn.close()
+    return {
+        "sessions": [
+            {
+                "id": r[0],
+                "title": (str(r[1])[:42] + "...") if r[1] and len(str(r[1])) > 42 else (str(r[1]) or "Discussion EMSI"),
+                "updatedAt": str(r[2] or ""),
+            }
+            for r in rows
+        ]
+    }
+
+
+@app.get("/history/{session_id}")
+async def get_session_history(session_id: str, request: Request, limit: int = 20):
+    """Retourne l'historique de session avec les images exactes alignées sur les derniers tours."""
+    base_url = str(request.base_url).rstrip("/")
+    mcp_tools = await _get_mcp_tools()
+    raw = await mcp_tools["get_chat_history"].ainvoke({"session_id": session_id, "limit": limit})
+    messages = _unwrap_mcp_list(raw)
+
+    valid_msgs = [m for m in messages if isinstance(m, dict) and m.get("content")]
+    user_count = sum(1 for m in valid_msgs if m.get("role", "user") == "user")
+
+    turn_media = _get_session_turn_media(session_id)
+    if user_count > 0 and len(turn_media) > user_count:
+        turn_media = turn_media[-user_count:]
+
+    offset = max(0, user_count - len(turn_media))
+    turn_idx = -1
+    cleaned_messages = []
+
+    for m in valid_msgs:
+        role = m.get("role", "user")
+        raw_content = m.get("content", "")
+
+        if role == "user":
+            turn_idx += 1
+            media_pos = turn_idx - offset
+            img_url = ""
+            if 0 <= media_pos < len(turn_media):
+                user_fn = turn_media[media_pos][0]
+                if user_fn and os.path.exists(os.path.join(user_uploads_dir, user_fn)):
+                    img_url = f"{base_url}/uploads/{quote(user_fn)}"
+            cleaned_messages.append({
+                "role": "user",
+                "content": raw_content,
+                "image_url": img_url,
+            })
+        else:
+            text = _clean_answer_for_flutter(raw_content)
+            media_pos = turn_idx - offset
+            img_url = ""
+
+            saved_resp_img = turn_media[media_pos][1] if 0 <= media_pos < len(turn_media) else ""
+            if saved_resp_img and os.path.exists(os.path.join(extracted_images_dir, saved_resp_img)):
+                img_url = f"{base_url}/images/{quote(saved_resp_img)}"
+            else:
+                ref_match = re.search(
+                    r"SOURCE_REF:\s*(.+?)\s*\|\s*(?:page\s*|p\.?\s*)?(\d+)",
+                    raw_content,
+                    re.IGNORECASE,
+                )
+                if ref_match:
+                    img_fn = _find_page_image_filename(
+                        ref_match.group(1).strip(),
+                        int(ref_match.group(2)),
+                    )
+                    if img_fn:
+                        img_url = f"{base_url}/images/{quote(img_fn)}"
+
+            if img_url and "![Image](" not in text:
+                text += f"\n\n![Image]({img_url})"
+
+            cleaned_messages.append({
+                "role": "assistant",
+                "content": text,
+                "image_url": img_url,
+            })
+
+    return {"session_id": session_id, "messages": cleaned_messages}
+
 
 
 @app.post("/ask")
@@ -98,7 +352,11 @@ async def ask_agentic_rag(query: Query, request: Request):
     base_url = str(request.base_url).rstrip("/")
     raw_question = query.question.strip() or "Qui est cette personne ou que représente ce schéma ?"
 
-    temp_img_path = _save_temp_image(query.image_base64) if query.image_base64 else None
+    temp_img_path, uploaded_filename = (
+        _save_temp_image(query.image_base64, session_id=query.session_id)
+        if query.image_base64
+        else (None, None)
+    )
     has_user_image = temp_img_path is not None
 
     print(f"\n[Agentic RAG] Canal: {query.channel} | Session: {query.session_id} | Image: {has_user_image}")
@@ -121,9 +379,21 @@ async def ask_agentic_rag(query: Query, request: Request):
 
     raw_answer = result.get("answer", "")
     img_filename = result.get("image_filename") or result.get("image_base64")
-    image_url = f"{base_url}/images/{quote(str(img_filename))}" if img_filename and not str(img_filename).startswith("data:") else ""
+    clean_img_fn = (
+        str(img_filename)
+        if img_filename and not str(img_filename).startswith("data:")
+        else ""
+    )
 
-    # Mode Telegram : réponse JSON structurée directe
+    if not result.get("is_blocked"):
+        _record_turn_media(
+            session_id=query.session_id,
+            user_filename=uploaded_filename or "",
+            response_image=clean_img_fn,
+        )
+
+    image_url = f"{base_url}/images/{quote(clean_img_fn)}" if clean_img_fn else ""
+
     if query.channel == "telegram":
         return JSONResponse(
             content={
@@ -134,13 +404,11 @@ async def ask_agentic_rag(query: Query, request: Request):
             }
         )
 
-    # Mode Flutter : StreamingResponse compatible avec RagChatScreen
     formatted_text = _clean_answer_for_flutter(raw_answer)
     if image_url:
         formatted_text += f"\n\n![Image]({image_url})"
 
     async def stream_response():
-        # Envoi progressif fluide pour l'UI Flutter
         words = formatted_text.split(" ")
         for idx, word in enumerate(words):
             suffix = " " if idx < len(words) - 1 else ""
@@ -156,6 +424,95 @@ async def ask_agentic_rag(query: Query, request: Request):
         "X-RAG-Top-Score": "1.0",
     }
     return StreamingResponse(stream_response(), media_type="text/plain; charset=utf-8", headers=headers)
+
+
+@app.post("/ask/stream")
+async def ask_agentic_rag_stream(query: Query, request: Request):
+    """Diffuse les étapes d'exécution en temps réel ([[STEP]] ...) puis la réponse finale."""
+    t0 = time.time()
+    base_url = str(request.base_url).rstrip("/")
+    raw_question = query.question.strip() or "Qui est cette personne ou que représente ce schéma ?"
+    temp_img_path, uploaded_filename = (
+        _save_temp_image(query.image_base64, session_id=query.session_id)
+        if query.image_base64
+        else (None, None)
+    )
+
+    async def event_generator():
+        try:
+            yield "[[STEP]] Vérification sécurité & chargement de l'historique...\n"
+
+            result: dict = {}
+            media_saved = False
+            async for event in stream_agentic_rag(
+                question=raw_question,
+                session_id=query.session_id,
+                channel=query.channel,
+                temp_image_path=temp_img_path,
+            ):
+                if event["type"] == "step":
+                    yield f"[[STEP]] {event['step']}\n"
+                elif event["type"] == "result":
+                    result = event["data"]
+                    if not result.get("is_blocked") and not media_saved:
+                        img_fn = result.get("image_filename") or result.get("image_base64")
+                        clean_fn = (
+                            str(img_fn)
+                            if img_fn and not str(img_fn).startswith("data:")
+                            else ""
+                        )
+                        _record_turn_media(
+                            session_id=query.session_id,
+                            user_filename=uploaded_filename or "",
+                            response_image=clean_fn,
+                        )
+                        media_saved = True
+
+
+            elapsed = round(time.time() - t0, 2)
+            traces = result.get("traces", [])
+            raw_answer = result.get("answer", "")
+            img_filename = result.get("image_filename") or result.get("image_base64")
+            clean_img_fn = (
+                str(img_filename)
+                if img_filename and not str(img_filename).startswith("data:")
+                else ""
+            )
+
+            image_url = f"{base_url}/images/{quote(clean_img_fn)}" if clean_img_fn else ""
+
+
+            if query.channel == "telegram":
+                payload = json.dumps(
+                    {
+                        "answer": _clean_answer_for_flutter(raw_answer),
+                        "image_url": image_url,
+                        "traces": traces,
+                        "latency_sec": elapsed,
+                    },
+                    ensure_ascii=False,
+                )
+                yield f"[[JSON]] {payload}\n"
+                return
+
+            formatted_text = _clean_answer_for_flutter(raw_answer)
+            if image_url:
+                formatted_text += f"\n\n![Image]({image_url})"
+
+            yield f"[[ANSWER]] {formatted_text}"
+        finally:
+            if temp_img_path and Path(temp_img_path).exists():
+                os.remove(temp_img_path)
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/plain; charset=utf-8",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 # ---------------------------------------------------------------------
