@@ -6,6 +6,8 @@ import re
 import sqlite3
 import tempfile
 import time
+import edge_tts
+
 from contextlib import asynccontextmanager
 from io import BytesIO
 from pathlib import Path
@@ -13,9 +15,10 @@ from typing import Optional
 from urllib.parse import quote
 
 import numpy as np
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, HTTPException
+from fastapi import Query as FastAPIQuery
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse, Response
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
 from pydantic import BaseModel
@@ -60,8 +63,16 @@ app.mount("/images", StaticFiles(directory=str(settings.extracted_images_dir)), 
 settings.user_uploads_dir.mkdir(parents=True, exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=str(settings.user_uploads_dir)), name="uploads")
 
+extracted_images_dir = str(settings.extracted_images_dir)
+user_uploads_dir = str(settings.user_uploads_dir)
+
 qdrant_client = QdrantClient(host=settings.qdrant_host, port=settings.qdrant_port)
 
+DEFAULT_TTS_VOICE = "fr-FR-DeniseNeural" # ou "fr-FR-HenriNeural" pour une voix masculine
+
+class TtsRequest(BaseModel):
+    text: str
+    voice: str = DEFAULT_TTS_VOICE
 
 class Query(BaseModel):
     """Modèle de requête unifié pour Flutter et Telegram."""
@@ -233,6 +244,49 @@ def _find_page_image_filename(source_pdf: str, page_num: int) -> Optional[str]:
         pass
     return None
 
+async def _edge_tts_stream(text: str, voice: str):
+    """Stream les chunks MP3 générés par edge-tts au fil de l'eau."""
+    communicate = edge_tts.Communicate(text, voice)
+    async for chunk in communicate.stream():
+        if chunk["type"] == "audio":
+            yield chunk["data"]
+
+
+@app.get("/tts")
+async def synthesize_speech_stream(
+    text: str = FastAPIQuery(..., min_length=1),
+    voice: str = FastAPIQuery(DEFAULT_TTS_VOICE),
+):
+    """Streaming audio MP3 direct (utilisé par UrlSource côté Flutter)."""
+    cleaned = text.strip()
+    if not cleaned:
+        raise HTTPException(status_code=400, detail="Texte vide.")
+
+    return StreamingResponse(
+        _edge_tts_stream(cleaned, voice),
+        media_type="audio/mpeg",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@app.post("/tts")
+async def synthesize_speech(payload: TtsRequest):
+    """Endpoint POST conservé en streaming MP3."""
+    text = payload.text.strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Texte vide.")
+
+    return StreamingResponse(
+        _edge_tts_stream(text, payload.voice),
+        media_type="audio/mpeg",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 @app.get("/sessions")
 async def list_chat_sessions(prefix: str = "flutter_"):
