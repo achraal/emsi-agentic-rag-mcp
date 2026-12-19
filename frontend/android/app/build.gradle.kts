@@ -1,7 +1,15 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+val envProps = Properties()
+val envFile = file("../../.env")
+if (envFile.exists()) {
+    envFile.reader(Charsets.UTF_8).use { envProps.load(it) }
 }
 
 android {
@@ -15,6 +23,8 @@ android {
     }
 
     defaultConfig {
+        manifestPlaceholders["GOOGLE_MAPS_ANDROID_API_KEY"] =
+            envProps.getProperty("GOOGLE_MAPS_ANDROID_API_KEY", "")
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.example.aitlahcen_app"
         // You can update the following values to match your application needs.

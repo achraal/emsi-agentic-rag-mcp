@@ -95,3 +95,5 @@ frontend/android/key.properties
 Thumbs.db
 desktop.ini
 /screens/
+
+*.mp3
