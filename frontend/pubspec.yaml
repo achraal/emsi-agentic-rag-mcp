@@ -18,6 +18,23 @@ dependencies:
   url_launcher: ^6.3.3
   image_picker: ^1.2.4
 
+  # Caméra (webcam PC & mobile)
+  camera: ^0.11.0+2
+
+  # Audio : Dictée vocale (STT) & Lecture IA (TTS)
+  speech_to_text: ^7.0.0
+  flutter_tts: ^4.2.0
+  record: ^5.1.2
+  audioplayers: ^6.1.0
+
+  # GPS & Google Maps
+  geolocator: ^13.0.1
+  google_maps_flutter: ^2.9.0
+
+  # Bluetooth LE & NFC (avec fallback simulateur PC)
+  flutter_blue_plus: ^1.34.5
+  nfc_manager: ^3.5.0
+
 flutter:
   uses-material-design: true
   assets:

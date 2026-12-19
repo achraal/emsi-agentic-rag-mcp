@@ -47,3 +47,4 @@ migrate_working_dir/
 .env
 *.env
 !.env.example
+web/maps_config.js

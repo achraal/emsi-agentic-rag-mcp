@@ -25,6 +25,27 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="aitlahcen_app">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <script>
+    (async () => {
+      try {
+        const res = await fetch('assets/.env');
+        if (!res.ok) return;
+        const text = await res.text();
+        const match = text.match(/^GOOGLE_MAPS_WEB_API_KEY=(.+)$/m);
+        const key = match ? match[1].trim().replace(/^["']|["']$/g, '') : '';
+        if (!key) {
+          console.warn('GOOGLE_MAPS_API_KEY manquante dans .env');
+          return;
+        }
+        const script = document.createElement('script');
+        script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}`;
+        script.async = true;
+        document.head.appendChild(script);
+      } catch (e) {
+        console.error('Impossible de charger .env pour Google Maps :', e);
+      }
+    })();
+  </script>
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
